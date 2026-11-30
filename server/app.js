@@ -2185,6 +2185,9 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   const url = new URL(req.url, 'http://localhost');
   const pathname = decodeURIComponent(url.pathname);
+  // http:// pages go to https:// (Google looks up the site icon on the http address too). cf-visitor is Cloudflare's own note of what the visitor used, so this cannot loop; /api/ is left alone for the plugin
+  if (cfg.publicUrl.startsWith('https://') && (req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/api/') && /"scheme":"http"/.test(req.headers['cf-visitor'] || '') && req.headers.host === new URL(cfg.publicUrl).host) {
+    res.writeHead(301, { Location: new URL(cfg.publicUrl).origin + req.url, 'Cache-Control': 'public, max-age=3600' }); return res.end(); }
   // the site icon for Google / YouTube link icons: a real file (no redirect), also while the site is in admin-only mode
   if (pathname === '/favicon.ico' && FAVICON) { res.writeHead(200, { 'Content-Type': 'image/x-icon', 'Content-Length': FAVICON.length, 'Cache-Control': 'public, max-age=86400' }); return res.end(req.method === 'HEAD' ? undefined : FAVICON); }
   if (pathname === '/robots.txt') { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }); return res.end(['User-agent: *', 'Allow: /', 'Disallow: /admin.html', 'Disallow: /api/admin/', ''].join(String.fromCharCode(10))); }
