@@ -301,11 +301,11 @@ function sortName(s) { return String(s || '').normalize('NFKC').replace(/^[^\p{L
 
 // ---------------------------------------------------------------- event fields from the admin form
 // --- Discord alerts: DMs to members when an admin decides something, and a staff channel for new things to review
-const ALERT_KINDS = { registration: 'Event registrations', media: 'Showcase uploads', profile: 'Creator profiles', application: 'Join applications', member: 'Member verified / blocked / warned', reminder: 'Event reminders (1 hour and 10 min before)', community: 'Badges, ideas, polls and feedback' };
+const ALERT_KINDS = { registration: 'Event registrations', media: 'Showcase uploads', profile: 'Creator profiles', application: 'Join applications', member: 'Member verified / blocked / warned', reminder: 'Event reminders (1 hour and 10 min before)', community: 'Badges, ideas, polls and feedback', system: 'Problems: Minecraft server offline, backups failing, Google Drive, low disk, website errors', success: 'Good news: backups saved, restores done, Minecraft server on and off' };
 const alertCfg = () => { const a = D().settings.alerts || {}; return { reportFails: a.reportFails !== false, logChannel: a.logChannel || '', dm: { ...Object.fromEntries(Object.keys(ALERT_KINDS).map(k => [k, true])), ...(a.dm || {}) }, staffChannel: a.staffChannel || '', staff: { ...Object.fromEntries(Object.keys(ALERT_KINDS).map(k => [k, true])), ...(a.staff || {}) },
   // staff role pinged on alerts that need someone to review (creator verification, showcase uploads, join applications)
   staffRole: a.staffRole !== undefined ? a.staffRole : STAFF_ROLE, staffPing: { ...Object.fromEntries(Object.keys(ALERT_KINDS).map(k => [k, PING_KINDS.includes(k)])), ...(a.staffPing || {}) } }; };
-const STAFF_ROLE = '1571445641421389885', PING_KINDS = ['profile', 'media', 'application'];
+const STAFF_ROLE = '1571445641421389885', PING_KINDS = ['profile', 'media', 'application', 'system'];
 const COL = { ok: 0x4c9a2a, no: 0xa63a2b, info: 0x3a78b8, new: 0xF7931E };
 const logAlert = x => { const l = D().settings.alertLog = D().settings.alertLog || []; l.push({ id: store.id(), at: store.now(), ...x }); if (l.length > 200) l.splice(0, l.length - 200); return l[l.length - 1]; };
 const dmError = e => e.code === 50007 ? 'Discord would not deliver it: their DMs are closed, or they left the server.' : e.code === 10013 ? 'That Discord account no longer exists.' : e.status === 429 ? 'Discord asked the bot to slow down. Try again in a minute.' : e.message;
@@ -346,11 +346,11 @@ function reportDmFail({ to, name, username, what, reason, list }) {
 }
 const failedDmCount = () => (D().settings.alertLog || []).filter(x => x.ok === false && !x.seen).length;
 
-function alertStaff(kind, { title, text, fields = [], tab = '' }) {
+function alertStaff(kind, { title, text, fields = [], tab = '', color, noPing = false }) {
   const c = alertCfg(); if (!c.staffChannel || !c.staff[kind] || !discord.ready()) return;
-  const embed = { title: title.slice(0, 256), description: String(text || '').slice(0, 4000), color: COL.new, fields: fields.filter(f => f && f.value).slice(0, 10), footer: { text: 'MTC website' }, timestamp: new Date().toISOString() };
-  const ping = c.staffRole && c.staffPing[kind] ? c.staffRole : '';
-  discord.send(c.staffChannel, { ...(ping ? { content: `<@&${ping}> something needs review` } : {}), embeds: [embed], components: linkRow([{ label: 'Open admin', url: cfg.publicUrl + '/admin.html' + (tab ? '#' + tab : ''), emoji: '🛠️' }]), allowed_mentions: { parse: [], roles: ping ? [ping] : [] } })
+  const embed = { title: title.slice(0, 256), description: String(text || '').slice(0, 4000), color: color || COL.new, fields: fields.filter(f => f && f.value).slice(0, 10), footer: { text: 'MTC website' }, timestamp: new Date().toISOString() };
+  const ping = !noPing && c.staffRole && c.staffPing[kind] ? c.staffRole : '';
+  discord.send(c.staffChannel, { ...(ping ? { content: `<@&${ping}> ${kind === 'system' ? 'something is wrong' : 'something needs review'}` } : {}), embeds: [embed], components: linkRow([{ label: 'Open admin', url: cfg.publicUrl + '/admin.html' + (tab ? '#' + tab : ''), emoji: '🛠️' }]), allowed_mentions: { parse: [], roles: ping ? [ping] : [] } })
     .catch(e => { logAlert({ kind, to: 'staff channel', title, ok: false, error: e.message }); store.save(); });
 }
 audit.init({ send: (ch, payload) => discord.send(ch, payload), channel: () => (discord.ready() ? alertCfg().logChannel : '') });
@@ -2160,7 +2160,7 @@ const community = require('./community')({ on, routes, D, store, cfg, err, str, 
   evById, evBy, mcOf, edOf, yt, sortEvents, publicCreators, MC_WORDS, isMcText, isMcStream, logErr, esc, playerCard, saveImage, serverStatusOf, sessionOf, gatewayState: () => gateway.state });
 community.NO_LOG.forEach(k => NO_LOG.add(k));
 // the Minecraft plugin that opens and closes the event server (server/plugin.js)
-const serverPlugin = require('./plugin')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams });
+const serverPlugin = require('./plugin')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams, alertStaff });
 serverPlugin.NO_LOG.forEach(k => NO_LOG.add(k));
 // the bot's own avatar and banner (server/botprofile.js)
 require('./botprofile')({ on, cfg, err, readBody, needAdmin });
@@ -2232,10 +2232,21 @@ const server = http.createServer(async (req, res) => {
     return serveFile(res, cfg.SITE, rel, 'no-cache');
   } catch (e) {
     const status = e.status && e.status >= 400 && e.status < 600 ? e.status : 500;
-    if (status === 500) console.error(e);
+    if (status === 500) { console.error(e); siteError(pathname, e); }
     if (!res.headersSent) json(res, status, { error: status === 500 ? 'Something went wrong on the server.' : e.message });
   }
 });
+// many website errors in a short time: tell the staff (once an hour at most)
+const recentErrors = []; let errorsAlertedAt = 0;
+function siteError(where, e) {
+  const now = Date.now(); recentErrors.push({ at: now, where, msg: String((e && e.message) || e).slice(0, 200) });
+  while (recentErrors.length && now - recentErrors[0].at > 10 * 60e3) recentErrors.shift();
+  if (recentErrors.length >= 5 && now - errorsAlertedAt > 3600e3) {
+    errorsAlertedAt = now; const last = recentErrors[recentErrors.length - 1];
+    alertStaff('system', { title: '⚠️ The website is having errors', text: `${recentErrors.length} requests failed in the last 10 minutes. Members may see "Something went wrong".`, color: COL.no,
+      fields: [{ name: 'Last error', value: '`' + last.msg.replace(/`/g, "'") + '`' }, { name: 'Page', value: [...new Set(recentErrors.map(x => x.where))].slice(0, 5).join('\n') }, { name: 'Where to look', value: 'data/server.log on the website server' }], tab: 'activity' });
+  }
+}
 // ---------------------------------------------------------------- the Discord bot: online status + slash commands
 const SITE = () => cfg.publicUrl;
 const MC_EMOJI = '<a:minecraft:1571434264761733222>';   // animated Minecraft emoji from the MTC Discord (only shows in text and field values, not titles)

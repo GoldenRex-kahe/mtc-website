@@ -103,6 +103,8 @@ final class DriveBackup {
         if (state.has("lastOkAt")) q.append("&bkok=").append(state.get("lastOkAt").getAsLong()).append("&bksize=").append(state.has("lastSize") ? state.get("lastSize").getAsLong() : 0);
         String err = s(state, "lastError"); if (!err.isEmpty()) q.append("&bkerr=").append(enc(err.length() > 190 ? err.substring(0, 190) : err));
         if (busy()) q.append("&bkbusy=1&bkprog=").append(enc(progress));
+        if (state.has("lastName")) q.append("&bkname=").append(enc(s(state, "lastName")));
+        try { q.append("&disk=").append(serverRoot().toFile().getUsableSpace()); } catch (Exception ignored) {}   // free disk space, for the website's low-disk alert
         return q.toString();
     }
 

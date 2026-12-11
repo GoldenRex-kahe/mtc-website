@@ -6,7 +6,7 @@ const crypto = require('crypto');
 const fs = require('fs'), path = require('path');
 
 module.exports = function install(x) {
-  const { on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams } = x;
+  const { on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams, alertStaff = () => {} } = x;
   const S = () => D().settings;
   const P = () => (S().plugin = S().plugin || {});
   const JAR = path.join(__dirname, '..', 'plugin', 'MTCServerControl.jar');
@@ -85,8 +85,8 @@ module.exports = function install(x) {
     pluginAuth(req);
     const q = k => url.searchParams.get(k) || '';
     P().seen = { at: new Date().toISOString(), players: +q('players') || 0, max: +q('max') || 0, mc: q('mc').slice(0, 60), v: q('v').slice(0, 20), slug: q('event').slice(0, 80), staffOnline: +q('staff') || 0,
-      backup: { mode: q('bk').slice(0, 10), okAt: +q('bkok') || 0, size: +q('bksize') || 0, error: q('bkerr').slice(0, 200), busy: q('bkbusy') === '1', progress: q('bkprog').slice(0, 80), linked: q('bklinked') === '1' } };
-    expireCmds();
+      backup: { mode: q('bk').slice(0, 10), okAt: +q('bkok') || 0, size: +q('bksize') || 0, error: q('bkerr').slice(0, 200), busy: q('bkbusy') === '1', progress: q('bkprog').slice(0, 80), linked: q('bklinked') === '1', name: q('bkname').slice(0, 200) }, disk: +q('disk') || 0 };
+    expireCmds(); onCheckIn(P().seen);
     // backups: the schedule, the Drive sign-in + folder, and buttons pressed on the website
     return { ...stateOf(pickEvent(q('event'))), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, name: c.name, by: c.by })) };
   });
@@ -128,7 +128,11 @@ module.exports = function install(x) {
     const d = DR(); if (!d.refreshToken) throw err(400, 'Sign in to Google first (Admin > Backups).');
     if (gAccess && Date.now() < gUntil) return gAccess;
     const t = await form('https://oauth2.googleapis.com/token', { client_id: d.clientId, client_secret: d.clientSecret, refresh_token: d.refreshToken, grant_type: 'refresh_token' });
-    if (!t.access_token) throw err(400, `Google refused the saved sign-in (${t.error || 'no answer'}). Sign in to Google again.`);
+    if (!t.access_token) {
+      if (t.error) problem('drive', 'Google Drive sign-in stopped working', `Google refused the saved sign-in (${t.error}). **Backups and restores cannot work** until someone signs in again in Admin → Backups.`);
+      throw err(400, `Google refused the saved sign-in (${t.error || 'no answer'}). Sign in to Google again.`);
+    }
+    fixed('drive', 'Google Drive sign-in works again');
     gAccess = t.access_token; gUntil = Date.now() + ((t.expires_in || 3600) - 60) * 1000; return gAccess;
   }
   async function gApi(pathq, o = {}) {
@@ -154,12 +158,66 @@ module.exports = function install(x) {
     listCache = { folder: d.folderId, at: Date.now(), files }; return files;
   }
 
+  // ---- problem alerts to the staff channel (Discord), each once until it is fixed; a green note when it is fixed
+  const RED = 0xa63a2b, GREEN = 0x4c9a2a;
+  const H = () => (P().health = P().health || {});
+  const ago = t => { const m = Math.round((Date.now() - new Date(t)) / 60e3); return m < 60 ? m + ' min' : m < 2880 ? Math.round(m / 60) + ' h' : Math.round(m / 1440) + ' days'; };
+  const gb = n => n >= 1073741824 ? (n / 1073741824).toFixed(1) + ' GB' : Math.round(n / 1048576) + ' MB';
+  function problem(key, title, text, fields = []) {
+    const h = H(); if (h[key]) return; h[key] = { at: new Date().toISOString(), title, text }; store.save();
+    alertStaff('system', { title: '⚠️ ' + title, text, fields, color: RED, tab: 'backups' });
+  }
+  function fixed(key, title, text = '') {
+    const h = H(); if (!h[key]) return; const since = h[key].at; delete h[key]; store.save();
+    alertStaff('system', { title: '✅ ' + title, text: (text ? text + '\n' : '') + `It was a problem for ${ago(since)}.`, color: GREEN, tab: 'backups', noPing: true });
+  }
+  const live = s => !!(s && Date.now() - new Date(s.at) < 4 * 60e3);
+  // on every check-in of the plugin
+  function onCheckIn(s) {
+    const h = H(), b = s.backup || {};
+    fixed('offline', 'Minecraft server is back online', `The MTC plugin checked in again (${s.players}/${s.max} players).`);
+    if (b.error && b.error !== h.lastBkErr) { h.lastBkErr = b.error; problem('backup', 'A backup failed', '`' + b.error.replace(/`/g, "'").slice(0, 900) + '`', [{ name: 'Last good backup', value: b.okAt ? new Date(b.okAt).toLocaleString('en-IN', { timeZone: IST }) + ` (${ago(b.okAt)} ago)` : 'never' }]); }
+    if (b.okAt && b.okAt > (h.lastOkAt || 0)) {
+      const first = !h.lastOkAt; h.lastOkAt = b.okAt; delete h.lastBkErr;
+      if (!first) {
+        fixed('backup', 'Backups work again', `A backup was saved (${gb(b.size)}).`); fixed('overdue', 'Backups are on time again');
+        alertStaff('success', { title: '💾 Backup saved', text: b.name ? '`' + b.name.replace(/`/g, "'") + '`' : 'A backup was saved to Google Drive.', color: GREEN, tab: 'backups', noPing: true,
+          fields: [{ name: 'Size', value: gb(b.size), inline: true }, { name: 'Free disk', value: s.disk ? gb(s.disk) : '', inline: true }] });
+      }
+    }
+    if (s.disk > 0) {
+      const need = (b.size || 0) * 1.5 + 1073741824;   // one zip of the server plus room to breathe
+      if (s.disk < need) problem('disk', 'The Minecraft server is low on disk space', `Only **${gb(s.disk)}** free. A backup needs about ${gb(need)} while it is made, and the server needs room to save the world.`);
+      else if (s.disk > need * 1.2) fixed('disk', 'Disk space is fine again', `${gb(s.disk)} free.`);
+    }
+  }
+  // every minute: things that are noticed by something NOT happening
+  setInterval(() => {
+    try {
+      const s = P().seen, h = H();
+      if (s && !live(s) && !(P().restoring && Date.now() - new Date(P().restoring.at) < 15 * 60e3))
+        problem('offline', 'Minecraft server is offline', `The MTC plugin has not checked in since **${new Date(s.at).toLocaleString('en-IN', { timeZone: IST })}**. The server may be stopped, crashed or out of memory, or it cannot reach the website.`, [{ name: 'Players then', value: `${s.players}/${s.max}` }]);
+      const c = backupCfg(), b = (s && s.backup) || {};
+      if (c && c.enabled && live(s) && b.linked && b.okAt) {
+        const every = c.mode === 'times' ? 24 : c.everyHours;
+        if (every > 0 && Date.now() - b.okAt > (every * 2 + 0.5) * 3600e3)
+          problem('overdue', 'Backups are overdue', `The schedule is ${c.mode === 'times' ? 'every day at ' + c.times.join(', ') : 'every ' + every + ' h'}, but the last good backup was **${ago(b.okAt)} ago**.`);
+      }
+      if (DR().refreshToken && (!h.driveCheckAt || Date.now() - h.driveCheckAt > 3600e3)) { h.driveCheckAt = Date.now(); gToken().catch(() => {}); }
+    } catch (e) { /* never let the watcher crash the site */ }
+  }, 60e3).unref();
+
   // ---- buttons for the plugin (backup now, restore). Each runs once; the plugin answers with an ack.
   const CMDS = () => (P().cmds = P().cmds || []), LOG = () => (P().cmdLog = P().cmdLog || []);
   const logCmd = (c, ok, msg) => { LOG().unshift({ ...c, done: new Date().toISOString(), ok, msg: String(msg || '').slice(0, 300) }); P().cmdLog = LOG().slice(0, 20); };
   function expireCmds() {
     const keep = [];
-    for (const c of CMDS()) { if (Date.now() - new Date(c.at) > 10 * 60e3) logCmd(c, false, 'The Minecraft server did not pick this up within 10 minutes (offline, or an old plugin).'); else keep.push(c); }
+    for (const c of CMDS()) {
+      if (Date.now() - new Date(c.at) > 10 * 60e3) {
+        logCmd(c, false, 'The Minecraft server did not pick this up within 10 minutes (offline, or an old plugin).');
+        alertStaff('system', { title: `⚠️ ${c.type === 'restore' ? 'Restore' : 'Backup now'} was not done`, text: `**${c.by}** pressed ${c.type === 'restore' ? 'RESTORE for **' + c.name + '**' : 'BACKUP NOW'} but the Minecraft server did not pick it up within 10 minutes (offline, or an old plugin).`, color: RED, tab: 'backups' });
+      } else keep.push(c);
+    }
     if (keep.length !== CMDS().length) { P().cmds = keep; store.save(); }
   }
   const backupCfg = () => P().backupCfg || null;
@@ -176,6 +234,9 @@ module.exports = function install(x) {
     if (b.restore && typeof b.restore === 'object') {
       P().lastRestore = { name: String(b.restore.name || '').slice(0, 200), ok: !!b.restore.ok, error: String(b.restore.error || '').slice(0, 300), worlds: String(b.restore.worlds || '').slice(0, 200), server: !!b.restore.server, files: +b.restore.files || 0, at: new Date(+b.restore.at || Date.now()).toISOString() };
       delete P().restoring;
+      const lr = P().lastRestore;
+      alertStaff(lr.ok ? 'success' : 'system', lr.ok ? { title: '♻️ Restore finished', text: `**${lr.name}** is back on the Minecraft server${lr.server ? ` (whole server, ${lr.files} files)` : lr.worlds ? ` (${lr.worlds})` : ''}.`, color: GREEN, tab: 'backups', noPing: true }
+        : { title: '❌ Restore failed', text: `**${lr.name}** could not be put back: ${lr.error}\nThe server's old files were put back, nothing was lost.`, color: RED, tab: 'backups' });
     }
     // a plugin that signed in by itself (console) gives its sign-in to the website, if the website has none yet
     if (b.drive && typeof b.drive === 'object' && b.drive.refreshToken && !DR().refreshToken) {
@@ -196,7 +257,7 @@ module.exports = function install(x) {
       folder: d.folderId ? { id: d.folderId, name: d.folderName || 'MTC Backups' } : null,
       signin: signin && Date.now() < signin.until ? { url: signin.url, code: signin.code, until: new Date(signin.until).toISOString(), error: signin.error || '' } : null,
       settings: backupCfg(), plugin: { connected, seen: seen ? { at: seen.at, v: seen.v, backup: seen.backup } : null },
-      files, listError, pending: CMDS(), log: LOG(), restoring: P().restoring || null, lastRestore: P().lastRestore || null };
+      problems: Object.entries(H()).filter(([k, v]) => v && v.title).map(([k, v]) => ({ key: k, ...v })), files, listError, pending: CMDS(), log: LOG(), restoring: P().restoring || null, lastRestore: P().lastRestore || null };
   });
   // the Google app: client id + secret (from Google Cloud, OAuth client of type "TVs and Limited Input devices")
   on('PUT', '/api/admin/drive/app', async req => {
@@ -223,7 +284,7 @@ module.exports = function install(x) {
           const same = d.refreshToken && d.folderId;   // keep the folder if it is still reachable with the new sign-in
           d.refreshToken = t.refresh_token; d.by = 'the website'; d.at = new Date().toISOString(); gAccess = t.access_token; gUntil = Date.now() + ((t.expires_in || 3600) - 60) * 1000;
           if (same) { try { await gApi(`/files/${d.folderId}?fields=id`); } catch { delete d.folderId; } }
-          signin = null; listCache = null; store.save(); return;
+          signin = null; listCache = null; fixed('drive', 'Google Drive signed in again'); store.save(); return;
         }
         if (t.error === 'slow_down') s.every += 5; else if (t.error !== 'authorization_pending') { s.error = t.error_description || t.error || 'sign-in failed'; return; }
       }
