@@ -208,6 +208,16 @@ async function send(channelId, payload, files) {
     return body;
   }
 }
+// webhooks: the Minecraft chat bridge posts as each player (their name and head) through one webhook in the channel
+async function createWebhook(channelId, name) {
+  const hooks = await call(`/channels/${channelId}/webhooks`).catch(() => []);
+  const mine = (hooks || []).find(h => h.token && h.name === name);
+  return mine || call(`/channels/${channelId}/webhooks`, { method: 'POST', body: JSON.stringify({ name }) });
+}
+async function webhook(id, token, payload) {
+  const r = await fetch(`${API}/webhooks/${id}/${token}`, { method: 'POST', signal: AbortSignal.timeout(15000), headers: { 'Content-Type': 'application/json', 'User-Agent': UA }, body: JSON.stringify(payload) });
+  if (!r.ok && r.status !== 204) { const b = await r.json().catch(() => ({})); const e = new Error(b.message || 'Discord ' + r.status); e.status = r.status; throw e; }
+}
 // change a message the bot posted (used to keep the live server status post up to date); with files, the old attachments are replaced
 async function multipart(method, url, payload, files) {
   const fd = new FormData();
@@ -234,4 +244,4 @@ async function dmSend(userId, payload, files) {
 
 // last fetched member list, without waiting (used for player pictures)
 const cachedMember = id => all ? all.members.find(m => m.id === id) : null;
-module.exports = { react, unreact, deleteMessage, expirePoll, pollVoters, forget, edit, followup, channels, roles, send, dmSend, addMember, refreshToken, makeInvite, deleteInvite, dm, addRole, cachedMember, ready, allMembers, creatorMembers, memberInfo, searchMembers, announce, postEmbed, loginReady, authorizeUrl, exchange, redirectUri };
+module.exports = { createWebhook, webhook, react, unreact, deleteMessage, expirePoll, pollVoters, forget, edit, followup, channels, roles, send, dmSend, addMember, refreshToken, makeInvite, deleteInvite, dm, addRole, cachedMember, ready, allMembers, creatorMembers, memberInfo, searchMembers, announce, postEmbed, loginReady, authorizeUrl, exchange, redirectUri };

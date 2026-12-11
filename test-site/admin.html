@@ -192,7 +192,7 @@ function render() {
   };
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; sessionStorage.setItem('mtcTab', tab); editing = null; render(); });
   ({apps: appsTab, events: eventsTab, regs: regsTab, media: mediaTab, creators: creatorsTab, members: membersTab, news: newsTab, activity: activityTab, backups: backupsTab, community: () => MTCX.community($('#pane')), season: () => MTCX.season($('#pane')), stats: () => MTCX.stats($('#pane')),
-    server: () => MTCX.serverControl($('#pane')), bot: () => MTCX.botProfile($('#pane')),
+    server: () => { $('#pane').innerHTML = '<div id="scBox"></div><div id="brBox"></div><div id="invBox"></div>'; MTCX.serverControl($('#scBox')); MTCX.chatBridge($('#brBox')); MTCX.inventories($('#invBox')); }, bot: () => MTCX.botProfile($('#pane')),
     site: () => { $('#pane').innerHTML = '<div id="promoBox"></div><div id="thBox"></div>'; MTCX.promoCard($('#promoBox')); MTCX.seasonCard($('#thBox')); }}[tab] || eventsTab)();
 }
 async function act(fn, ok) { try { const r = await fn(); if (ok) toast(typeof ok === 'function' ? ok(r) : ok); await reload(); return r; } catch (x) { toast(x.message, true); } }

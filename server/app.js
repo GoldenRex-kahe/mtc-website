@@ -822,6 +822,57 @@ on('GET', '/api/skin-off/:name', async (req, res, p) => {
       if (!r || !r.ok) throw err(404, 'No default skin'); DEFAULT_SKINS[which] = Buffer.from(await r.arrayBuffer()); fs.writeFileSync(file, DEFAULT_SKINS[which]); } }
   res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' }); res.end(DEFAULT_SKINS[which]);
 });
+// a player's head (face + hat layer, 64x64) for Discord (the chat bridge) and anywhere else:
+// 1) the skin on their website profile (uploaded, or Java / Bedrock / offline by the edition they set), 2) the Java skin by name,
+// 3) their website picture (creator logo or Discord avatar), 4) Steve
+function profileByMc(name) {
+  const n = String(name || '').replace(/^[.*]/, '').toLowerCase(); if (!n) return null;
+  const ex = yt.readExtras();
+  for (const [k, x] of Object.entries(ex)) if (String(x.mc || '').replace(/^[.*]/, '').toLowerCase() === n) { const u = D().users[k] || Object.values(D().users).find(v => String(v.username || '').toLowerCase() === k) || {};
+    return { mc: x.mc, edition: edOf(x.mcEdition), skin: x.skin || u.skin || '', picture: x.logo || u.avatar || '' }; }
+  for (const u of Object.values(D().users)) if (String(u.mc || '').replace(/^[.*]/, '').toLowerCase() === n) return { mc: u.mc, edition: edOf(u.mcEdition), skin: u.skin || '', picture: u.avatar || '' };
+  return null;
+}
+const headCache = new Map();
+async function ownGet(p) {   // our own skin routes (they cache and know Bedrock / offline skins)
+  const r = await fetch(`http://127.0.0.1:${cfg.port}${p}`, { signal: AbortSignal.timeout(15000) }).catch(() => null);
+  return r && r.ok ? Buffer.from(await r.arrayBuffer()) : null;
+}
+function faceOf(skinBuf) {
+  const s = skinBuf && statusCard.decodePng(skinBuf); if (!s || s.w < 64 || s.h < 32) return null;
+  const k = s.w / 64, out = new Uint8ClampedArray(64 * 64 * 4);
+  const at = (x, y) => { const i = ((Math.floor(y * k)) * s.w + Math.floor(x * k)) * 4; return [s.px[i], s.px[i + 1], s.px[i + 2], s.px[i + 3]]; };
+  // like Minecraft: an old 64x32 skin whose hat layer has no see-through pixel has no hat (it is just filled in)
+  let hatOn = true; if (s.h * 2 === s.w) { hatOn = false; for (let y = 8; y < 16 && !hatOn; y++) for (let x = 40; x < 48; x++) if (at(x, y)[3] < 128) { hatOn = true; break; } }
+  for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) {
+    const fx = 8 + (x >> 3), fy = 8 + (y >> 3), base = at(fx, fy), hat = at(fx + 32, fy), a = hatOn ? hat[3] / 255 : 0, o = (y * 64 + x) * 4;
+    for (let c = 0; c < 3; c++) out[o + c] = Math.round(base[c] * (1 - a) + hat[c] * a);
+    out[o + 3] = 255;
+  }
+  return statusCard.encodePng(64, 64, out);
+}
+on('GET', '/api/head/:name', async (req, res, p, url) => {
+  const raw = String(p.name || '').replace(/\.png$/i, ''), name = raw.replace(/^[.*]/, '');
+  if (!/^[A-Za-z0-9_ ]{2,20}$/.test(name)) throw err(400, 'Bad name');
+  const uuid = String(url.searchParams.get('u') || ''), bedrock = /^[.*]/.test(raw) || /^00000000-0000-0000-0009-/i.test(uuid);
+  const key = (bedrock ? 'be:' : '') + name.toLowerCase(), hit = headCache.get(key);
+  const send = (buf, ttl = 3600) => { res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=' + ttl }); res.end(buf); };
+  if (hit && Date.now() - hit.at < 3600e3) { if (hit.buf) return send(hit.buf); if (hit.to) { res.writeHead(302, { Location: hit.to, 'Cache-Control': 'public, max-age=3600' }); return res.end(); } }
+  const prof = profileByMc(name);
+  const tries = [];
+  if (prof && prof.skin) tries.push(prof.skin);
+  if (prof && prof.mc) tries.push(skinUrl(prof.mc, prof.edition));
+  tries.push(bedrock ? '/api/skin-be/' + encodeURIComponent(name) : '/api/skin/' + encodeURIComponent(name));
+  for (const t of [...new Set(tries)]) {
+    if (!t.startsWith('/')) continue;
+    const face = faceOf(await ownGet(t));
+    if (face) { headCache.set(key, { at: Date.now(), buf: face }); return send(face); }
+  }
+  if (prof && prof.picture) { const to = prof.picture.startsWith('/') ? cfg.publicUrl + prof.picture : prof.picture; headCache.set(key, { at: Date.now(), to }); res.writeHead(302, { Location: to, 'Cache-Control': 'public, max-age=3600' }); return res.end(); }
+  const steve = faceOf(await ownGet('/api/skin/MHF_Steve'));
+  if (steve) { headCache.set(key, { at: Date.now(), buf: steve }); return send(steve, 600); }
+  throw err(404, 'No head for ' + name);
+});
 on('GET', '/api/skin-be/:tag', async (req, res, p) => {
   const tag = String(p.tag || '').replace(/^[.*]/, '').trim();
   if (!/^[A-Za-z][A-Za-z0-9 _]{1,15}$/.test(tag)) throw err(400, 'Bad gamertag');
@@ -2135,7 +2186,7 @@ function pingText(pg) { if (!pg) return ''; return [pg.everyone && '@everyone', 
 
 const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 // ---------------------------------------------------------------- admin-only (maintenance) mode
-const MAINT_OPEN = /^\/(auth\/|api\/me$|api\/plugin\/|api\/admin\/|assets\/|uploads\/|logos\/|admin\.html$|favicon)/;
+const MAINT_OPEN = /^\/(auth\/|api\/me$|api\/plugin\/|api\/admin\/|api\/skin|api\/head\/|assets\/|uploads\/|logos\/|admin\.html$|favicon)/;
 function maintPage(msg) {
   const m = esc(msg || 'We are updating the website. Please come back soon!');
   return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Back soon | MTC</title>
@@ -2162,6 +2213,10 @@ community.NO_LOG.forEach(k => NO_LOG.add(k));
 // the Minecraft plugin that opens and closes the event server (server/plugin.js)
 const serverPlugin = require('./plugin')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams, alertStaff });
 serverPlugin.NO_LOG.forEach(k => NO_LOG.add(k));
+// Minecraft <-> Discord chat, server on/off, and player inventory snapshots (server/bridge.js)
+const bridge = require('./bridge')({ on, D, store, cfg, err, readBody, needAdmin, discord, logErr, gatewayState: () => gateway.state,
+  pluginAuth: serverPlugin.pluginAuth, addCommand: serverPlugin.addCommand, pluginSeen: serverPlugin.pluginSeen, hooks: serverPlugin.hooks });
+bridge.NO_LOG.forEach(k => NO_LOG.add(k));
 // the bot's own avatar and banner (server/botprofile.js)
 require('./botprofile')({ on, cfg, err, readBody, needAdmin });
 // seasonal look (snow, Diwali lights...) (server/theme.js)
@@ -2462,6 +2517,7 @@ if (discord.ready() && !process.env.MTC_NO_BOT) {
       for (const m of g.members || []) if ((m.roles || []).some(x => cfg.adminRoleIds.includes(x)) && m.user) adminIdSet.add(m.user.id);
       updateBotStatus(); },
     PRESENCE_UPDATE: p => { if (p.guild_id === cfg.guild) notePresence(p); },
+    MESSAGE_CREATE: m => { if (m.guild_id === cfg.guild) bridge.onMessage(m); },   // Discord -> Minecraft chat
     READY: async () => {
       await refreshAdminIds();
       rotatePresence();

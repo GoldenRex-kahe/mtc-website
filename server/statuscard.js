@@ -180,4 +180,4 @@ function render({ title, online, ended, closed, java, bedrock, bedrockPort, extr
   cv.text(`UPDATED ${t}  -  MTC.KOVAIHOST.CLOUD`, P, y + 8, 8, C.soft);
   return encodePng(W, H, cv.px);
 }
-module.exports = { render, decodePng };
+module.exports = { render, decodePng, encodePng };

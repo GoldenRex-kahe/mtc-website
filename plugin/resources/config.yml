@@ -77,3 +77,14 @@ backup:
     client-secret: ""
     # The Drive folder the plugin makes for its backups
     folder: "MTC Backups"
+
+# Inventory snapshots, to give players their things back after a death caused by lag, a bug or an admin mistake.
+# Saved on death (before the items drop), on leaving, and every few minutes while playing (only when something changed).
+# Give one back on the website (Admin > MC Server > Player inventories) or with /mtcserver inv <player>.
+inventory:
+  enabled: true
+  auto-minutes: 5
+  keep-per-player: 30
+
+# The Discord chat bridge (Minecraft chat <-> a Discord channel, joins, leaves, deaths, server on/off)
+# is set up on the website: Admin > MC Server > Discord chat.

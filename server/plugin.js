@@ -8,6 +8,7 @@ const fs = require('fs'), path = require('path');
 module.exports = function install(x) {
   const { on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams, alertStaff = () => {} } = x;
   const S = () => D().settings;
+  const hooks = { extra: () => ({}), offline: () => {} };   // filled in by the chat bridge (server/bridge.js)
   const P = () => (S().plugin = S().plugin || {});
   const JAR = path.join(__dirname, '..', 'plugin', 'MTCServerControl.jar');
   if (!P().key) { P().key = crypto.randomBytes(24).toString('base64url'); store.save(); }
@@ -88,7 +89,7 @@ module.exports = function install(x) {
       backup: { mode: q('bk').slice(0, 10), okAt: +q('bkok') || 0, size: +q('bksize') || 0, error: q('bkerr').slice(0, 200), busy: q('bkbusy') === '1', progress: q('bkprog').slice(0, 80), linked: q('bklinked') === '1', name: q('bkname').slice(0, 200) }, disk: +q('disk') || 0 };
     expireCmds(); onCheckIn(P().seen);
     // backups: the schedule, the Drive sign-in + folder, and buttons pressed on the website
-    return { ...stateOf(pickEvent(q('event'))), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, name: c.name, by: c.by })) };
+    return { ...stateOf(pickEvent(q('event'))), ...hooks.extra(), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, uuid: c.uuid, snap: c.snap, name: c.name, by: c.by })) };
   });
 
   // ---- admin
@@ -195,8 +196,10 @@ module.exports = function install(x) {
   setInterval(() => {
     try {
       const s = P().seen, h = H();
-      if (s && !live(s) && !(P().restoring && Date.now() - new Date(P().restoring.at) < 15 * 60e3))
+      if (s && !live(s) && !(P().restoring && Date.now() - new Date(P().restoring.at) < 15 * 60e3)) {
+        if (!H().offline) { try { hooks.offline(s); } catch {} }
         problem('offline', 'Minecraft server is offline', `The MTC plugin has not checked in since **${new Date(s.at).toLocaleString('en-IN', { timeZone: IST })}**. The server may be stopped, crashed or out of memory, or it cannot reach the website.`, [{ name: 'Players then', value: `${s.players}/${s.max}` }]);
+      }
       const c = backupCfg(), b = (s && s.backup) || {};
       if (c && c.enabled && live(s) && b.linked && b.okAt) {
         const every = c.mode === 'times' ? 24 : c.everyHours;
@@ -209,7 +212,10 @@ module.exports = function install(x) {
 
   // ---- buttons for the plugin (backup now, restore). Each runs once; the plugin answers with an ack.
   const CMDS = () => (P().cmds = P().cmds || []), LOG = () => (P().cmdLog = P().cmdLog || []);
-  const logCmd = (c, ok, msg) => { LOG().unshift({ ...c, done: new Date().toISOString(), ok, msg: String(msg || '').slice(0, 300) }); P().cmdLog = LOG().slice(0, 20); };
+  const logCmd = (c, ok, msg) => {
+    LOG().unshift({ ...c, done: new Date().toISOString(), ok, msg: String(msg || '').slice(0, 300) }); P().cmdLog = LOG().slice(0, 20);
+    if (c.type === 'invrestore') alertStaff(ok ? 'success' : 'system', { title: ok ? '🎒 Inventory restored' : '❌ Inventory restore failed', text: `**${c.name}** (by ${c.by}): ${msg}`, color: ok ? GREEN : RED, tab: 'server', noPing: ok });
+  };
   function expireCmds() {
     const keep = [];
     for (const c of CMDS()) {
@@ -352,5 +358,10 @@ module.exports = function install(x) {
     const { Readable } = require('stream'); Readable.fromWeb(r.body).pipe(res);
   });
 
-  return { stateOf, NO_LOG: ['GET /api/plugin/state', 'POST /api/plugin/report', 'GET /api/admin/drive'] };
+  // a button for the plugin from another part of the site (inventory restore)
+  function addCommand(c) {
+    expireCmds(); const cmd = { id: crypto.randomBytes(8).toString('hex'), at: new Date().toISOString(), ...c };
+    CMDS().push(cmd); store.save(); return cmd;
+  }
+  return { stateOf, pluginAuth, addCommand, hooks, pluginSeen: () => P().seen || null, NO_LOG: ['GET /api/plugin/state', 'POST /api/plugin/report', 'GET /api/admin/drive'] };
 };

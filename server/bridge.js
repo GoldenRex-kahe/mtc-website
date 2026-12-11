@@ -1,0 +1,150 @@
+// Minecraft <-> Discord, like DiscordSRV, through the MTC plugin:
+//  - Minecraft chat goes to a Discord channel, posted as the player (their name and head) through a webhook
+//  - Discord messages in that channel go to the Minecraft chat
+//  - server online / stopped / went offline, players joining, leaving and dying
+// and the players' inventory snapshots (saved by the plugin on death, on leaving and every few minutes),
+// which an admin can put back from the website after a death caused by a server or admin problem.
+const fs = require('fs'), path = require('path');
+
+module.exports = function install(x) {
+  const { on, D, store, cfg, err, readBody, needAdmin, discord, pluginAuth, addCommand, pluginSeen, hooks, logErr, gatewayState } = x;
+  const P = () => (D().settings.plugin = D().settings.plugin || {});
+  const BR = () => (P().bridge = P().bridge || {});
+  const GREEN = 0x4c9a2a, RED = 0xa63a2b, GREY = 0x555555, GOLD = 0xF7931E;
+  const clean = s => String(s || '').replace(/§./g, '').replace(/[\u0000-\u001f]/g, ' ').trim();
+  // the player's head from the website (their profile skin, Java or Bedrock skin, else their website picture)
+  const head = (name, uuid) => `${cfg.publicUrl}/api/head/${encodeURIComponent(name || 'Steve')}.png${uuid ? '?u=' + encodeURIComponent(uuid) : ''}`;
+  const SERVER_NAME = 'MTC Minecraft', LOGO = () => cfg.publicUrl + '/assets/favicon-192.png';
+
+  // ------------------------------------------------------------------ Minecraft -> Discord
+  const out = []; let pumping = false;
+  async function post(payload, asName, avatar) {
+    const b = BR(); if (!b.channel) return;
+    const body = { ...payload, allowed_mentions: { parse: [] } };   // nobody gets pinged from the Minecraft chat (@everyone stays plain text)
+    if (b.webhook) {
+      try { await discord.webhook(b.webhook.id, b.webhook.token, { ...body, username: (asName || SERVER_NAME).slice(0, 80), avatar_url: avatar || LOGO() }); return; }
+      catch (e) { if (e.status === 404 || e.status === 401) { delete b.webhook; b.webhookError = 'The webhook was deleted in Discord; using bot messages. Save the bridge again to make a new one.'; store.save(); } else throw e; }
+    }
+    if (asName && body.content) body.content = `**${asName.replace(/[*_~`|]/g, '')}** » ${body.content}`;   // without a webhook: the bot posts it
+    await discord.send(b.channel, body);
+  }
+  function enqueue(payload, asName, avatar) { out.push([payload, asName, avatar]); if (out.length > 300) out.splice(0, out.length - 300); pump(); }
+  async function pump() {
+    if (pumping) return; pumping = true;
+    try {
+      while (out.length) {
+        const j = out[0];
+        try { await post(...j); out.shift(); }
+        catch (e) { if (e.status === 429) { await new Promise(r => setTimeout(r, 2000)); continue; } out.shift(); logErr('chat bridge', e); }
+        await new Promise(r => setTimeout(r, 250));   // stay under Discord's webhook rate limit
+      }
+    } finally { pumping = false; }
+  }
+  const serverLine = (text, color, extra = {}) => enqueue({ embeds: [{ description: text, color, ...extra }] });
+  const playerLine = (text, color, p, uuid) => enqueue({ embeds: [{ author: { name: text.slice(0, 250), icon_url: head(p, uuid) }, color }] });
+
+  // ------------------------------------------------------------------ Discord -> Minecraft
+  const inbox = []; let seq = Date.now() * 1000;
+  function onMessage(d) {
+    const b = BR();
+    if (!b.enabled || !b.toMc || d.channel_id !== b.channel || !d.author || d.author.bot || d.webhook_id) return;
+    let text = String(d.content || '');
+    const files = (d.attachments || []).length, stickers = (d.sticker_items || []).length;
+    if (!text && !files && !stickers) { if (!b.noContent) { b.noContent = true; store.save(); } return; }   // Message Content Intent is off
+    if (b.noContent) { b.noContent = false; store.save(); }
+    for (const m of d.mentions || []) text = text.split(`<@${m.id}>`).join('@' + (m.global_name || m.username)).split(`<@!${m.id}>`).join('@' + (m.global_name || m.username));
+    text = text.replace(/<#(\d+)>/g, '#channel').replace(/<@&(\d+)>/g, '@role').replace(/<a?:(\w+):\d+>/g, ':$1:').replace(/\s+/g, ' ').trim();
+    const name = (d.member && d.member.nick) || d.author.global_name || d.author.username;
+    inbox.push({ seq: ++seq, name: clean(name).slice(0, 32), text: clean(text).slice(0, 256), files: files + stickers, reply: !!d.referenced_message });
+    if (inbox.length > 100) inbox.splice(0, inbox.length - 100);
+  }
+
+  // ------------------------------------------------------------------ inventory snapshots (list kept in its own file, not in the main data)
+  const INV_FILE = path.join(cfg.DATA, 'inventories.json');
+  let inv = null;
+  const invData = () => { if (!inv) { try { inv = JSON.parse(fs.readFileSync(INV_FILE, 'utf8')); } catch { inv = {}; } } return inv; };
+  let invTimer = null;
+  const saveInv = () => { clearTimeout(invTimer); invTimer = setTimeout(() => { try { fs.writeFileSync(INV_FILE + '.tmp', JSON.stringify(invData())); fs.renameSync(INV_FILE + '.tmp', INV_FILE); } catch (e) { logErr('inventories', e); } }, 2000); };
+  function noteSnapshot(e) {
+    const uuid = String(e.uuid || '').toLowerCase(); if (!/^[0-9a-f-]{32,36}$/.test(uuid)) return;
+    const all = invData(), p = all[uuid] = all[uuid] || { name: '', snaps: [] };
+    p.name = clean(e.p).slice(0, 32) || p.name; p.at = new Date().toISOString();
+    if (p.snaps.some(s => s.id === e.id)) return;
+    p.snaps.unshift({ id: String(e.id).slice(0, 60), reason: String(e.reason || '').slice(0, 20), at: new Date(+e.at || Date.now()).toISOString(), items: +e.items || 0,
+      summary: clean(e.summary).slice(0, 300), loc: clean(e.loc).slice(0, 80), msg: clean(e.msg).slice(0, 200), xp: +e.xp || 0 });
+    p.snaps = p.snaps.slice(0, 25);
+    const names = Object.keys(all); if (names.length > 500) { names.sort((a, b) => String(all[a].at).localeCompare(String(all[b].at))); for (const k of names.slice(0, names.length - 500)) delete all[k]; }
+    saveInv();
+  }
+
+  // ------------------------------------------------------------------ the plugin: events up, Discord messages down (every second while the bridge is on)
+  on('POST', '/api/plugin/events', async req => {
+    pluginAuth(req);
+    const body = await readBody(req, 256 * 1024), b = BR();
+    for (const e of Array.isArray(body.events) ? body.events.slice(0, 200) : []) {
+      if (!e || typeof e !== 'object') continue;
+      if (e.t === 'inv') { noteSnapshot(e); continue; }
+      if (!b.enabled || !b.channel) continue;
+      const p = clean(e.p).slice(0, 32);
+      if (e.t === 'chat') { const m = clean(e.m).slice(0, 1900); if (m) enqueue({ content: m }, p, head(p, e.uuid)); }
+      else if (e.t === 'join' && b.joinLeave) playerLine(`${p} joined the server`, GREEN, p, e.uuid);
+      else if (e.t === 'leave' && b.joinLeave) playerLine(`${p} left the server`, RED, p, e.uuid);
+      else if (e.t === 'death' && b.deaths) playerLine('☠ ' + (clean(e.m) || p + ' died'), GREY, p, e.uuid);
+      else if (e.t === 'advancement' && b.deaths) playerLine(`🏆 ${p} made the advancement [${clean(e.m)}]`, GOLD, p, e.uuid);
+      else if (e.t === 'start') { P().bridgeDown = null; if (b.startStop) serverLine(`🟢 **The Minecraft server is online**${e.m ? ' · ' + clean(e.m) : ''}`, GREEN); }
+      else if (e.t === 'stop') { P().bridgeDown = 'stopped'; if (b.startStop) serverLine('🔴 **The Minecraft server stopped**', RED); }
+    }
+    store.save();
+    const after = +body.after || 0;
+    return { ok: true, seq, discord: after > 0 && b.enabled && b.toMc ? inbox.filter(m => m.seq > after) : [] };
+  });
+  // the website noticed the plugin stopped checking in without a clean stop: a crash or the machine went down
+  hooks.offline = () => {
+    const b = BR();
+    if (b.enabled && b.channel && b.startStop && P().bridgeDown !== 'stopped') serverLine('🔴 **The Minecraft server went offline** (it did not stop normally)', RED);
+    P().bridgeDown = P().bridgeDown || 'offline';
+  };
+  // what the plugin needs to know (sent with every state answer)
+  hooks.extra = () => { const b = BR(); return { bridge: { enabled: !!(b.enabled && b.channel), toMc: !!b.toMc, deaths: !!b.deaths } }; };
+
+  // ------------------------------------------------------------------ admin
+  const view = () => { const b = BR(); return { enabled: !!b.enabled, channel: b.channel || '', toMc: !!b.toMc, joinLeave: !!b.joinLeave, deaths: !!b.deaths, startStop: !!b.startStop,
+    webhook: !!b.webhook, webhookError: b.webhookError || '', noContent: !!b.noContent || !(gatewayState() || {}).contentIntent && !!(gatewayState() || {}).online }; };
+  on('GET', '/api/admin/bridge', async req => { needAdmin(req); return view(); });
+  on('PUT', '/api/admin/bridge', async req => {
+    needAdmin(req); const body = await readBody(req), b = BR();
+    const ch = String(body.channel || '');
+    if (ch && ch !== b.channel) {
+      if (!(await discord.channels()).some(c => c.id === ch)) throw err(400, 'That channel is not in the server.');
+      delete b.webhook;
+    }
+    Object.assign(b, { enabled: !!body.enabled && !!ch, channel: ch, toMc: !!body.toMc, joinLeave: !!body.joinLeave, deaths: !!body.deaths, startStop: !!body.startStop });
+    if (b.channel && !b.webhook) {
+      try { const h = await discord.createWebhook(b.channel, SERVER_NAME); b.webhook = { id: h.id, token: h.token }; b.webhookError = ''; }
+      catch (e) { b.webhookError = 'Could not make a webhook (the bot needs the Manage Webhooks permission in that channel), so chat is posted by the bot instead of as each player. ' + e.message; }
+    }
+    store.save(); return view();
+  });
+  on('POST', '/api/admin/bridge/test', async req => {
+    needAdmin(req); const b = BR(); if (!b.channel) throw err(400, 'Pick a channel and save first.');
+    await post({ embeds: [{ description: '✅ The Minecraft chat bridge works. Chat from the server shows up here.', color: GREEN }] });
+    return { ok: true };
+  });
+  on('GET', '/api/admin/inventories', async (req, res, p, url) => {
+    needAdmin(req); const q = String(url.searchParams.get('q') || '').toLowerCase().trim(), all = invData();
+    const list = Object.entries(all).map(([uuid, v]) => ({ uuid, name: v.name, at: v.at, snaps: v.snaps }))
+      .filter(v => !q || v.name.toLowerCase().includes(q) || v.uuid.startsWith(q)).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, q ? 30 : 12);
+    return { players: list, total: Object.keys(all).length };
+  });
+  on('POST', '/api/admin/inventories/restore', async req => {
+    const u = needAdmin(req); const b = await readBody(req);
+    const uuid = String(b.uuid || '').toLowerCase(), pl = invData()[uuid], s = pl && pl.snaps.find(x => x.id === b.id);
+    if (!s) throw err(404, 'That snapshot is not in the list.');
+    const seen = pluginSeen();
+    if (!(seen && Date.now() - new Date(seen.at) < 90e3)) throw err(409, 'The Minecraft server is not connected.');
+    if (!/^1\.([4-9]|\d\d)/.test(String(seen.v || ''))) throw err(409, `The server has plugin ${seen.v || '?'}; inventory restore needs 1.4.0 or newer.`);
+    const c = addCommand({ type: 'invrestore', uuid, snap: s.id, name: `${pl.name}'s inventory from ${new Date(s.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`, by: String((u && (u.name || u.un)) || 'admin').replace(/§/g, '').slice(0, 40) });
+    return { ok: true, command: c };
+  });
+  return { onMessage, NO_LOG: ['POST /api/plugin/events', 'GET /api/admin/bridge', 'GET /api/admin/inventories'] };
+};

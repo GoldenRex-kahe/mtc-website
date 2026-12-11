@@ -7,9 +7,11 @@ const INTENT_GUILDS = 1, INTENT_MEMBERS = 2; // members is "privileged": it must
 const INTENT_POLLS = 1 << 24;                // votes on native Discord polls (MESSAGE_POLL_VOTE_ADD / _REMOVE); not privileged
 const INTENT_REACTIONS = 1 << 10;            // reactions on messages (👍 / 👎 votes on event ideas); not privileged
 const INTENT_PRESENCES = 1 << 8;             // who is online (to go idle when every admin is offline); "privileged": Presence Intent in the Developer Portal
+const INTENT_MESSAGES = 1 << 9;              // messages in server channels (Discord -> Minecraft chat); not privileged
+const INTENT_CONTENT = 1 << 15;              // the text of those messages; "privileged": Message Content Intent in the Developer Portal
 let ws = null, beat = null, acked = true, seq = null, session = null, resumeUrl = null, stopped = false;
-let intents = INTENT_GUILDS | INTENT_MEMBERS | INTENT_POLLS | INTENT_PRESENCES | INTENT_REACTIONS, presence = { name: 'MC Thamizh Creators', type: 0 }, status = 'online', handlers = {};
-const state = { online: false, since: null, user: null, userId: null, lastError: '', reconnects: 0, membersIntent: true, presencesIntent: true };
+let intents = INTENT_GUILDS | INTENT_MEMBERS | INTENT_POLLS | INTENT_PRESENCES | INTENT_REACTIONS | INTENT_MESSAGES | INTENT_CONTENT, presence = { name: 'MC Thamizh Creators', type: 0 }, status = 'online', handlers = {};
+const state = { online: false, since: null, user: null, userId: null, lastError: '', reconnects: 0, membersIntent: true, presencesIntent: true, contentIntent: true };
 
 function send(op, d) { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ op, d })); }
 function presencePayload() { return { since: null, activities: [presence], status, afk: false }; }
@@ -49,9 +51,11 @@ async function connect() {
   ws.onclose = ev => {
     clearInterval(beat); state.online = false;
     if (ev.code === 4004) { state.lastError = 'Discord rejected the bot token (4004). Check DISCORD_TOKEN in .env.'; stopped = true; console.warn(state.lastError); return; }
-    if (ev.code === 4014) { // a privileged intent is off in the Developer Portal: drop Presence first, then Server Members
+    if (ev.code === 4014) { // a privileged intent is off in the Developer Portal: drop Message Content first, then Presence, then Server Members
       session = null; resumeUrl = null;
-      if (state.presencesIntent) { intents &= ~INTENT_PRESENCES; state.presencesIntent = false;
+      if (state.contentIntent) { intents &= ~INTENT_CONTENT; state.contentIntent = false;
+        state.lastError = 'Message Content Intent is off in the Developer Portal, so Discord messages cannot reach the Minecraft chat.'; }
+      else if (state.presencesIntent) { intents &= ~INTENT_PRESENCES; state.presencesIntent = false;
         state.lastError = 'Presence Intent is off in the Developer Portal, so the bot cannot go idle when all admins are offline.'; }
       else { intents &= ~INTENT_MEMBERS; state.membersIntent = false;
         state.lastError = 'Server Members intent is off in the Developer Portal, so instant join detection is off (the 5-minute check still runs).'; }

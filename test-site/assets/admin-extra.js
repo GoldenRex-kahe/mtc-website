@@ -709,8 +709,7 @@
     };
   }
 
-  /* ---- Minecraft world backups on Google Drive: Google app, sign-in, folder, schedule, list, restore ---- */
-  async function worldBackups(box) {
+  function wbCss() {
     if (!document.getElementById('wb-css')) document.head.insertAdjacentHTML('beforeend', `<style id="wb-css">
       .wb-step{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;padding:12px 14px;background:#0d0804;border:3px solid #000;margin-top:10px}
       .wb-step>b{display:grid;place-items:center;width:30px;height:30px;background:var(--accent,#f7931e);color:#000;font:12px var(--display);border:2px solid #000}
@@ -723,6 +722,10 @@
       .wb-link{background:none;border:0;padding:0;color:var(--accent,#f7931e);text-decoration:underline;cursor:pointer;font:inherit}
       @media(max-width:640px){.wb-item{grid-template-columns:1fr}.wb-item .acts{justify-content:flex-start}}
     </style>`);
+  }
+  /* ---- Minecraft world backups on Google Drive: Google app, sign-in, folder, schedule, list, restore ---- */
+  async function worldBackups(box) {
+    wbCss();
     let d; try { d = await api('/api/admin/drive'); } catch (x) { box.innerHTML = `<div class="card"><h2>MINECRAFT SERVER BACKUPS</h2><p class="msg err">${esc(x.message)}</p></div>`; return; }
     const sz = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
     const pl = d.plugin, bk = (pl.seen && pl.seen.backup) || {}, set = d.settings;
@@ -808,5 +811,56 @@
     again(busy ? 5000 : 30000);
   }
 
-  window.MTCX = { worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
+
+  /* ---- Discord <-> Minecraft chat bridge (like DiscordSRV) ---- */
+  async function chatBridge(box) {
+    let d, meta; try { [d, meta] = await Promise.all([api('/api/admin/bridge'), api('/api/admin/discord/meta').catch(() => ({ channels: [] }))]); }
+    catch (x) { box.innerHTML = `<div class="card" style="margin-top:22px"><h2>DISCORD CHAT</h2><p class="msg err">${esc(x.message)}</p></div>`; return; }
+    let cat = null, opts = '<option value="">Pick a channel</option>';
+    for (const c of meta.channels || []) { if (c.category !== cat) { if (cat !== null) opts += '</optgroup>'; cat = c.category; opts += `<optgroup label="${esc(cat || 'No category')}">`; }
+      opts += `<option value="${c.id}"${c.id === d.channel ? ' selected' : ''}>${c.news ? '📢' : '#'} ${esc(c.name)}</option>`; }
+    if (cat !== null) opts += '</optgroup>';
+    const ck = (id, on, label) => `<label class="check"><input type="checkbox" id="${id}"${on ? ' checked' : ''}> ${label}</label>`;
+    box.innerHTML = `<div class="card ${d.enabled ? 'accent' : ''}" style="margin-top:22px"><div class="row"><h2 style="margin:0;flex:1">DISCORD CHAT</h2><span class="badge ${d.enabled ? 'live' : 'withdrawn'}">${d.enabled ? 'ON' : 'OFF'}</span></div>
+      <p class="soft small">Like DiscordSRV: the Minecraft chat shows up in a Discord channel (as each player, with their head), and messages in that channel show up in the game. Needs plugin 1.4.0.</p>
+      ${d.webhookError ? `<p class="msg info small">${esc(d.webhookError)}</p>` : ''}
+      ${d.noContent ? '<p class="msg err small">Discord does not give the bot the text of messages, so Discord → Minecraft cannot work. In the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord Developer Portal</a> → your bot → <b>Bot</b>, turn on <b>Message Content Intent</b>, then restart the website.</p>' : ''}
+      ${ck('br_on', d.enabled, '<b>Turn the chat bridge on</b>')}
+      <label for="br_ch">Channel</label><select id="br_ch">${opts}</select>
+      ${ck('br_tomc', d.toMc, 'Discord messages in that channel go to the Minecraft chat')}
+      ${ck('br_jl', d.joinLeave, 'Players joining and leaving')}
+      ${ck('br_dt', d.deaths, 'Deaths and advancements')}
+      ${ck('br_ss', d.startStop, 'Server online / stopped / went offline')}
+      <div class="row" style="margin-top:10px"><button class="btn sm" id="br_save">SAVE</button><button class="btn grey sm" id="br_test"${d.channel ? '' : ' disabled'}>SEND A TEST</button>
+        ${d.channel ? `<span class="soft small">${d.webhook ? '✓ Posts as each player (webhook)' : 'Posts as the bot'}</span>` : ''}</div></div>`;
+    const q = s => box.querySelector(s);
+    q('#br_save').onclick = () => api('/api/admin/bridge', { method: 'PUT', body: { enabled: q('#br_on').checked, channel: q('#br_ch').value, toMc: q('#br_tomc').checked, joinLeave: q('#br_jl').checked, deaths: q('#br_dt').checked, startStop: q('#br_ss').checked } })
+      .then(r => { toast(r.enabled ? 'Saved. The server picks it up within 15 seconds.' : 'Saved (off).'); chatBridge(box); }).catch(x => toast(x.message, true));
+    q('#br_test').onclick = () => api('/api/admin/bridge/test', { method: 'POST' }).then(() => toast('Test sent to Discord.')).catch(x => toast(x.message, true));
+  }
+
+  /* ---- player inventory snapshots: give things back after a death caused by lag, a bug or an admin mistake ---- */
+  async function inventories(box, query) {
+    wbCss();
+    const qv = query !== undefined ? query : (box._q || ''); box._q = qv;
+    let d; try { d = await api('/api/admin/inventories?q=' + encodeURIComponent(qv)); } catch (x) { box.innerHTML = `<div class="card" style="margin-top:22px"><h2>PLAYER INVENTORIES</h2><p class="msg err">${esc(x.message)}</p></div>`; return; }
+    const tag = r => r === 'death' ? '<span class="badge rejected">☠ DEATH</span>' : r === 'quit' ? '<span class="badge">LEFT</span>' : r === 'before-restore' ? '<span class="badge pending">BEFORE RESTORE</span>' : '<span class="badge withdrawn">AUTO</span>';
+    const snap = (p, s) => `<div class="wb-item"><div><div class="row" style="gap:8px;align-items:center">${tag(s.reason)}<b>${esc(fmt(s.at))}</b><span class="soft small">${s.items} items · level ${s.xp}</span></div>
+        ${s.msg ? `<p class="small" style="margin:6px 0 0">☠ ${esc(s.msg)}</p>` : ''}<p class="soft small" style="margin:4px 0 0">${esc(s.summary || 'Empty')}</p>${s.loc ? `<p class="soft small" style="margin:2px 0 0">📍 ${esc(s.loc)}</p>` : ''}</div>
+      <div class="acts"><button class="btn sm" data-inv="${esc(p.uuid)}" data-id="${esc(s.id)}" data-n="${esc(p.name)}" data-w="${esc(fmt(s.at))}">GIVE BACK</button></div></div>`;
+    box.innerHTML = `<div class="card" style="margin-top:22px"><h2>PLAYER INVENTORIES</h2>
+      <p class="soft small">The plugin saves each player's inventory when they die (before the items drop), when they leave, and every few minutes while they play. If someone loses their things because of lag, a bug or an admin mistake, give a snapshot back. What they have at that moment is saved first as "before restore". Offline players get it when they join.</p>
+      <div class="row"><input type="search" id="inv_q" placeholder="Minecraft name" value="${esc(qv)}" style="max-width:260px"><button class="btn grey sm" id="inv_go">SEARCH</button><span class="soft small">${d.total} players saved</span></div>
+      ${d.players.length ? d.players.map(p => `<details style="margin-top:10px"${qv ? ' open' : ''}><summary><b>${esc(p.name)}</b> <span class="soft small">${p.snaps.length} snapshots · last ${esc(fmt(p.snaps[0] && p.snaps[0].at))}${p.snaps.some(s => s.reason === 'death') ? ' · ☠ ' + p.snaps.filter(s => s.reason === 'death').length + ' deaths' : ''}</span></summary>${p.snaps.map(s => snap(p, s)).join('')}</details>`).join('')
+        : `<p class="soft">${qv ? 'Nobody with that name.' : 'Nothing saved yet. Snapshots appear once players play on a server with plugin 1.4.0.'}</p>`}</div>`;
+    const q = s => box.querySelector(s);
+    q('#inv_go').onclick = () => inventories(box, q('#inv_q').value.trim());
+    q('#inv_q').onkeydown = e => { if (e.key === 'Enter') inventories(box, q('#inv_q').value.trim()); };
+    box.querySelectorAll('[data-inv]').forEach(b => b.onclick = () => {
+      if (!confirm(`Give ${b.dataset.n} their inventory from ${b.dataset.w}?\n\nTheir inventory and XP level are replaced (what they have now is saved first as "before restore"). If they are offline, they get it when they join.`)) return;
+      api('/api/admin/inventories/restore', { method: 'POST', body: { uuid: b.dataset.inv, id: b.dataset.id } }).then(() => toast('Sent. The server does it within 15 seconds; the result shows in the staff channel.')).catch(x => toast(x.message, true));
+    });
+  }
+
+  window.MTCX = { chatBridge, inventories, worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
 })();

@@ -55,8 +55,10 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
     private final AtomicBoolean polling = new AtomicBoolean();
-    private BukkitTask pollTask, tickTask, backupTask;
+    private BukkitTask pollTask, tickTask, backupTask, bridgeTask, invTask;
     DriveBackup backup;
+    ChatBridge bridge;
+    InvSnapshots inv;
     private BossBar bar;
 
     // the last answer from the website
@@ -86,7 +88,10 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         getConfig().options().copyDefaults(true); saveConfig();   // new settings (backup, boss bar) appear in an older config.yml
         backup = new DriveBackup(this);
         backup.applyPendingRestore();   // a restore asked for on the website: swap the worlds now, before Minecraft loads them (load: STARTUP)
+        bridge = new ChatBridge(this); inv = new InvSnapshots(this);
         getServer().getPluginManager().registerEvents(this, this);
+        getServer().getPluginManager().registerEvents(bridge, this);
+        getServer().getPluginManager().registerEvents(inv, this);
         Objects.requireNonNull(getCommand("mtcserver")).setTabCompleter(this);
         start();
         banner();
@@ -97,11 +102,15 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         if (pollTask != null) pollTask.cancel();
         if (tickTask != null) tickTask.cancel();
         if (backupTask != null) backupTask.cancel();
+        if (invTask != null) invTask.cancel();
+        if (bridgeTask != null) bridgeTask.cancel();
+        try { bridge.stopping(); } catch (Throwable ignored) {}   // "server stopped" in Discord
         if (bar != null) bar.removeAll();
         applyTeams(null);   // take our team colours and prefixes away again
         for (Player p : Bukkit.getOnlinePlayers()) try { p.setPlayerListHeaderFooter("", ""); } catch (Throwable ignored) {}
     }
 
+    String siteUrl() { return site(); }
     private String site() { return getConfig().getString("site", "https://mtc.kovaihost.cloud").replaceAll("/+$", ""); }
     private int pollSeconds() { return Math.max(5, getConfig().getInt("poll-seconds", 15)); }
 
@@ -113,6 +122,11 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         tickTask = Bukkit.getScheduler().runTaskTimer(this, this::tick, 20L, 20L);
         if (backupTask != null) backupTask.cancel();
         backupTask = Bukkit.getScheduler().runTaskTimer(this, () -> backup.maybeRun(), 20L * 90, 20L * 60);   // timed backups, checked every minute
+        if (bridgeTask != null) bridgeTask.cancel();
+        bridgeTask = Bukkit.getScheduler().runTaskTimerAsynchronously(this, bridge::tick, 40L, 20L);   // Discord chat bridge, every second
+        if (invTask != null) invTask.cancel();
+        long every = 20L * 60 * Math.max(1, getConfig().getInt("inventory.auto-minutes", 5));
+        invTask = Bukkit.getScheduler().runTaskTimer(this, inv::autoSave, every, every);   // inventory snapshots while playing
     }
 
     // ------------------------------------------------------------------ talking to the website
@@ -164,6 +178,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         day = j.has("day") && !j.get("day").isJsonNull() ? j.get("day").getAsInt() : 0;
         known = true; lastOk = System.currentTimeMillis(); lastError = null;
         applyBackupFromWebsite(j);
+        bridge.apply(j);
         if (!greeted) { greeted = true; connectedLine(); }
         applyTeams(managed && j.has("teams") && j.get("teams").isJsonObject() ? j.getAsJsonObject("teams") : null);
         JsonElement tb = j.get("tab");
@@ -283,6 +298,8 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         row("Key", key.isEmpty() ? BAD + "\u2718 missing " + A + "(Admin > Events > Server control)" : OK + "\u2714 set");
         row("Event", ev.isEmpty() ? W + "follows the live event" : Y + ev);
         row("Teams", getConfig().getBoolean("teams.enabled", true) ? OK + "\u2714 tab + chat prefixes" : A + "off");
+        row("Chat", A + "Discord bridge is set on the website");
+        row("Inventory", getConfig().getBoolean("inventory.enabled", true) ? OK + "\u2714 snapshots on death, leave, every " + getConfig().getInt("inventory.auto-minutes", 5) + " min" : A + "off");
         row("Backups", backup.linked() ? OK + "\u2714 Google Drive linked" : A + "settings come from the website");
         JsonObject rr = backup.takeRestoreResult();
         if (rr != null) row("Restore", rr.has("ok") && rr.get("ok").getAsBoolean() ? OK + "\u2714 just restored " + W + str(rr, "name") : BAD + "\u2718 restore failed: " + str(rr, "error"));
@@ -327,6 +344,9 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 case "restore": backup.restore(id, str(c, "fileId"), str(c, "name"), by); break;
                 case "delete": backup.delete(id, str(c, "fileId")); break;
                 case "list": backup.reportList(); ack(id, true, "Listed."); break;
+                case "invrestore":
+                    try { ack(id, true, inv.restore(str(c, "uuid"), str(c, "snap"))); } catch (Exception ex) { ack(id, false, ex.getMessage()); }
+                    break;
                 default: ack(id, false, "Plugin " + getDescription().getVersion() + " does not know \"" + type + "\". Update the plugin.");
             }
         }
@@ -443,6 +463,9 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 }
                 return true;
             }
+            case "inv":
+                inv.command(s, args);
+                return true;
             case "status":
                 s.sendMessage(P + ChatColor.WHITE + "MTC Server Control " + getDescription().getVersion());
                 s.sendMessage(ChatColor.GRAY + " Website: " + ChatColor.WHITE + site()
@@ -458,7 +481,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 if (!open && opensAt > 0) s.sendMessage(ChatColor.GRAY + " Opens at " + ChatColor.WHITE + CLOCK.format(Instant.ofEpochMilli(opensAt)));
                 return true;
             default:
-                s.sendMessage(P + ChatColor.GRAY + "/" + label + " <status|refresh|reload|backup [now|link|unlink]>");
+                s.sendMessage(P + ChatColor.GRAY + "/" + label + " <status|refresh|reload|backup [now|link|unlink]|inv <player>>");
                 return true;
         }
     }
@@ -466,7 +489,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     @Override
     public List<String> onTabComplete(CommandSender s, Command cmd, String alias, String[] args) {
         List<String> out = new ArrayList<>();
-        String[] opts = args.length == 1 ? new String[]{"status", "refresh", "reload", "backup"} : args.length == 2 && args[0].equalsIgnoreCase("backup") ? new String[]{"now", "link", "unlink", "status"} : new String[0];
+        String[] opts = args.length == 1 ? new String[]{"status", "refresh", "reload", "backup", "inv"} : args.length == 2 && args[0].equalsIgnoreCase("backup") ? new String[]{"now", "link", "unlink", "status"} : new String[0];
         for (String o : opts) if (o.startsWith(args[args.length - 1].toLowerCase(Locale.ROOT))) out.add(o);
         return out;
     }
