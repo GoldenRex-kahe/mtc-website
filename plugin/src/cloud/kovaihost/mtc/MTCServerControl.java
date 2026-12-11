@@ -151,7 +151,8 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     }
 
     private void apply(JsonObject j) {
-        boolean wasOpen = !known || !managed || open;
+        // the first answer after a start is not a change: no "now closed" backup or "now open" message for it
+        boolean first = !known, wasOpen = first || !managed || open;
         managed = bool(j, "managed");
         open = !managed || bool(j, "open");
         motd = managed ? str(j, "motd") : null;
@@ -171,7 +172,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         updateTab();
 
         if (managed && !open) {
-            if (wasOpen) {
+            if (wasOpen && !first) {
                 getLogger().info("The server is now CLOSED (" + why + "). Kicking everyone except staff.");
                 hideBar();
                 // a backup right after closing, when nobody is playing
@@ -179,10 +180,10 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                     Bukkit.getScheduler().runTaskLater(this, () -> backup.run(Bukkit.getConsoleSender(), "after closing"), 20L * 60);
             }
             for (Player p : new ArrayList<>(Bukkit.getOnlinePlayers())) {
-                if (bypass(p)) { if (wasOpen) p.sendMessage(P + forStaff); }
+                if (bypass(p)) { if (wasOpen && !first) p.sendMessage(P + forStaff); }
                 else p.kickPlayer(kick.isEmpty() ? "The server is closed." : kick);
             }
-        } else if (!wasOpen) {
+        } else if (!wasOpen && !first) {
             getLogger().info("The server is now OPEN (" + why + ").");
             Bukkit.broadcastMessage(P + ChatColor.GREEN + "The server is open for players now!" + (closesAt > 0 ? ChatColor.GRAY + " (until " + CLOCK.format(Instant.ofEpochMilli(closesAt)) + ")" : ""));
             for (Player p : Bukkit.getOnlinePlayers()) p.sendTitle(ChatColor.GREEN + "" + ChatColor.BOLD + "SERVER OPEN", ChatColor.YELLOW + eventTitle, 10, 60, 20);
