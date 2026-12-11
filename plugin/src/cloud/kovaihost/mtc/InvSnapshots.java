@@ -43,7 +43,34 @@ final class InvSnapshots implements Listener {
 
     // ------------------------------------------------------------------ saving
     @EventHandler(priority = EventPriority.LOWEST)
-    public void onDeath(PlayerDeathEvent e) { if (on()) save(e.getEntity(), "death", e.getDeathMessage()); }
+    public void onDeath(PlayerDeathEvent e) { if (on()) save(e.getEntity(), "death", e.getDeathMessage(), deathInfo(e)); }
+
+    /** for the website's death log: what killed them, with what, where */
+    private static JsonObject deathInfo(PlayerDeathEvent e) {
+        JsonObject o = new JsonObject(); Player p = e.getEntity();
+        try {
+            org.bukkit.event.entity.EntityDamageEvent last = p.getLastDamageCause();
+            if (last != null) o.addProperty("cause", last.getCause().name());
+            org.bukkit.entity.Entity killer = p.getKiller();
+            if (killer == null && last instanceof org.bukkit.event.entity.EntityDamageByEntityEvent) {
+                killer = ((org.bukkit.event.entity.EntityDamageByEntityEvent) last).getDamager();
+                if (killer instanceof org.bukkit.entity.Projectile && ((org.bukkit.entity.Projectile) killer).getShooter() instanceof org.bukkit.entity.Entity)
+                    killer = (org.bukkit.entity.Entity) ((org.bukkit.entity.Projectile) killer).getShooter();
+            }
+            if (killer != null) {
+                o.addProperty("killer", ChatColor.stripColor(killer.getName())); o.addProperty("killerType", killer.getType().name());
+                if (killer instanceof org.bukkit.entity.LivingEntity && ((org.bukkit.entity.LivingEntity) killer).getEquipment() != null) {
+                    ItemStack w = ((org.bukkit.entity.LivingEntity) killer).getEquipment().getItemInMainHand();
+                    if (w != null && w.getType() != Material.AIR) o.addProperty("weapon", w.getItemMeta() != null && w.getItemMeta().hasDisplayName() ? ChatColor.stripColor(w.getItemMeta().getDisplayName()) : nice(w.getType()));
+                }
+            }
+            Location l = p.getLocation();
+            if (l.getWorld() != null) { o.addProperty("dim", l.getWorld().getEnvironment().name()); try { o.addProperty("biome", l.getBlock().getBiome().toString()); } catch (Throwable ignored) {} }
+            o.addProperty("keepInv", e.getKeepInventory()); o.addProperty("drops", e.getDrops().size()); o.addProperty("droppedXp", e.getDroppedExp());
+            o.addProperty("online", Bukkit.getOnlinePlayers().size());
+        } catch (Throwable ignored) { /* details are extra: never break the snapshot */ }
+        return o;
+    }
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent e) { if (on()) save(e.getPlayer(), "quit", null); lastHash.remove(e.getPlayer().getUniqueId()); }
     @EventHandler(priority = EventPriority.MONITOR)
@@ -70,7 +97,8 @@ final class InvSnapshots implements Listener {
         }
     }
 
-    void save(Player p, String reason, String deathMsg) {
+    void save(Player p, String reason, String deathMsg) { save(p, reason, deathMsg, null); }
+    void save(Player p, String reason, String deathMsg, JsonObject extra) {
         try {
             ItemStack[] items = p.getInventory().getContents();
             long at = System.currentTimeMillis();
@@ -86,6 +114,7 @@ final class InvSnapshots implements Listener {
             JsonObject e = new JsonObject(); e.addProperty("t", "inv"); e.addProperty("uuid", p.getUniqueId().toString()); e.addProperty("p", p.getName());
             e.addProperty("id", id); e.addProperty("reason", reason); e.addProperty("at", at); e.addProperty("items", count(items)); e.addProperty("summary", summary(items));
             e.addProperty("loc", loc); e.addProperty("xp", p.getLevel()); if (deathMsg != null) e.addProperty("msg", ChatColor.stripColor(deathMsg));
+            if (extra != null) for (Map.Entry<String, com.google.gson.JsonElement> x : extra.entrySet()) e.add(x.getKey(), x.getValue());
             plugin.bridge.send(e);
         } catch (Exception ex) { plugin.getLogger().warning("Could not save the inventory of " + p.getName() + ": " + ex.getMessage()); }
     }

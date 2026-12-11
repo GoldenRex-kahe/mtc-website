@@ -73,8 +73,35 @@ module.exports = function install(x) {
     p.snaps.unshift({ id: String(e.id).slice(0, 60), reason: String(e.reason || '').slice(0, 20), at: new Date(+e.at || Date.now()).toISOString(), items: +e.items || 0,
       summary: clean(e.summary).slice(0, 300), loc: clean(e.loc).slice(0, 80), msg: clean(e.msg).slice(0, 200), xp: +e.xp || 0 });
     p.snaps = p.snaps.slice(0, 25);
+    if (e.reason === 'death') deathLog(e, p.name);
     const names = Object.keys(all); if (names.length > 500) { names.sort((a, b) => String(all[a].at).localeCompare(String(all[b].at))); for (const k of names.slice(0, names.length - 500)) delete all[k]; }
     saveInv();
+  }
+
+  // ------------------------------------------------------------------ death log: a separate staff channel with the full details of every death
+  const DIM = { NORMAL: ['Overworld', 'minecraft:overworld'], NETHER: ['Nether', 'minecraft:the_nether'], THE_END: ['The End', 'minecraft:the_end'] };
+  const words = s => String(s || '').toLowerCase().replace(/^minecraft:/, '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  function deathLog(e, name) {
+    const ch = BR().deathChannel; if (!ch) return;
+    const [x, y, z] = String(e.loc || '').split(' ').slice(1), world = String(e.loc || '').split(' ')[0] || '';
+    const dim = DIM[e.dim] || [words(e.dim) || world, 'minecraft:overworld'];
+    const killer = e.killer ? `**${clean(e.killer)}**${e.killerType && e.killerType !== 'PLAYER' && words(e.killerType) !== clean(e.killer) ? ` (${words(e.killerType)})` : e.killerType === 'PLAYER' ? ' (player)' : ''}${e.weapon ? ` with **${clean(e.weapon)}**` : ''}` : '';
+    const at = Math.round((+e.at || Date.now()) / 1000);
+    const fields = [
+      { name: '📍 Where', value: x !== undefined ? `\`${x} ${y} ${z}\` in **${dim[0]}**${e.biome ? ' · ' + words(e.biome) : ''}${world ? ` · world \`${clean(world)}\`` : ''}` : 'Unknown', inline: false },
+      killer ? { name: '⚔️ Killed by', value: killer, inline: true } : null,
+      e.cause ? { name: '💥 Cause', value: words(e.cause), inline: true } : null,
+      { name: '🕒 When', value: `<t:${at}:F> (<t:${at}:R>)`, inline: true },
+      { name: e.keepInv ? '🎒 Items (kept: keepInventory)' : `🎒 Items dropped (${+e.items || 0})`, value: clean(e.summary).slice(0, 1000) || 'Nothing', inline: false },
+      { name: '✨ XP', value: `Level ${+e.xp || 0}${e.droppedXp ? ` · ${e.droppedXp} XP dropped` : ''}`, inline: true },
+      e.online ? { name: '👥 Online', value: String(e.online), inline: true } : null,
+      x !== undefined ? { name: '🧭 Teleport there', value: `\`/execute in ${dim[1]} run tp @s ${x} ${y} ${z}\``, inline: false } : null,
+    ].filter(Boolean);
+    const embed = { author: { name: `☠ ${clean(name)} died`, icon_url: head(name, e.uuid) }, description: clean(e.msg) ? `*${clean(e.msg)}*` : '', color: 0x8b1a1a, fields,
+      thumbnail: { url: head(name, e.uuid) }, footer: { text: `Snapshot ${String(e.id).slice(0, 40)} · Give the items back in Admin → MC Server → Player inventories` }, timestamp: new Date(at * 1000).toISOString() };
+    discord.send(ch, { embeds: [embed], allowed_mentions: { parse: [] },
+      components: [{ type: 1, components: [{ type: 2, style: 5, label: 'Give items back', emoji: { name: '🎒' }, url: cfg.publicUrl + '/admin.html#server' }] }] })
+      .catch(x2 => logErr('death log', x2));
   }
 
   // ------------------------------------------------------------------ the plugin: events up, Discord messages down (every second while the bridge is on)
@@ -108,7 +135,7 @@ module.exports = function install(x) {
   hooks.extra = () => { const b = BR(); return { bridge: { enabled: !!(b.enabled && b.channel), toMc: !!b.toMc, deaths: !!b.deaths } }; };
 
   // ------------------------------------------------------------------ admin
-  const view = () => { const b = BR(); return { enabled: !!b.enabled, channel: b.channel || '', toMc: !!b.toMc, joinLeave: !!b.joinLeave, deaths: !!b.deaths, startStop: !!b.startStop,
+  const view = () => { const b = BR(); return { deathChannel: b.deathChannel || '', enabled: !!b.enabled, channel: b.channel || '', toMc: !!b.toMc, joinLeave: !!b.joinLeave, deaths: !!b.deaths, startStop: !!b.startStop,
     webhook: !!b.webhook, webhookError: b.webhookError || '', noContent: !!b.noContent || !(gatewayState() || {}).contentIntent && !!(gatewayState() || {}).online }; };
   on('GET', '/api/admin/bridge', async req => { needAdmin(req); return view(); });
   on('PUT', '/api/admin/bridge', async req => {
@@ -118,6 +145,9 @@ module.exports = function install(x) {
       if (!(await discord.channels()).some(c => c.id === ch)) throw err(400, 'That channel is not in the server.');
       delete b.webhook;
     }
+    const dch = String(body.deathChannel || '');
+    if (dch && dch !== b.deathChannel && !(await discord.channels()).some(c => c.id === dch)) throw err(400, 'The death log channel is not in the server.');
+    b.deathChannel = dch;
     Object.assign(b, { enabled: !!body.enabled && !!ch, channel: ch, toMc: !!body.toMc, joinLeave: !!body.joinLeave, deaths: !!body.deaths, startStop: !!body.startStop });
     if (b.channel && !b.webhook) {
       try { const h = await discord.createWebhook(b.channel, SERVER_NAME); b.webhook = { id: h.id, token: h.token }; b.webhookError = ''; }

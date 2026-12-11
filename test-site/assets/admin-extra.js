@@ -831,10 +831,12 @@
       ${ck('br_jl', d.joinLeave, 'Players joining and leaving')}
       ${ck('br_dt', d.deaths, 'Deaths and advancements')}
       ${ck('br_ss', d.startStop, 'Server online / stopped / went offline')}
+      <label for="br_dl" style="margin-top:12px">☠ Death log channel <span class="soft">(separate, for staff: coordinates, killer, weapon, items lost, teleport command; works even with the chat bridge off)</span></label>
+      <select id="br_dl">${opts.replace('Pick a channel', 'Off').replace(/ selected/g, '').replace(`value="${d.deathChannel}"`, `value="${d.deathChannel}" selected`)}</select>
       <div class="row" style="margin-top:10px"><button class="btn sm" id="br_save">SAVE</button><button class="btn grey sm" id="br_test"${d.channel ? '' : ' disabled'}>SEND A TEST</button>
         ${d.channel ? `<span class="soft small">${d.webhook ? '✓ Posts as each player (webhook)' : 'Posts as the bot'}</span>` : ''}</div></div>`;
     const q = s => box.querySelector(s);
-    q('#br_save').onclick = () => api('/api/admin/bridge', { method: 'PUT', body: { enabled: q('#br_on').checked, channel: q('#br_ch').value, toMc: q('#br_tomc').checked, joinLeave: q('#br_jl').checked, deaths: q('#br_dt').checked, startStop: q('#br_ss').checked } })
+    q('#br_save').onclick = () => api('/api/admin/bridge', { method: 'PUT', body: { enabled: q('#br_on').checked, channel: q('#br_ch').value, toMc: q('#br_tomc').checked, joinLeave: q('#br_jl').checked, deaths: q('#br_dt').checked, startStop: q('#br_ss').checked, deathChannel: q('#br_dl').value } })
       .then(r => { toast(r.enabled ? 'Saved. The server picks it up within 15 seconds.' : 'Saved (off).'); chatBridge(box); }).catch(x => toast(x.message, true));
     q('#br_test').onclick = () => api('/api/admin/bridge/test', { method: 'POST' }).then(() => toast('Test sent to Discord.')).catch(x => toast(x.message, true));
   }
