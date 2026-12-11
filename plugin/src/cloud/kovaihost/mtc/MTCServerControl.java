@@ -64,7 +64,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     private volatile String motd, kick = "", deny = "", forStaff = "", why = "", eventTitle = "", hours = "";
     private volatile long closesAt, opensAt;
     private volatile int day;
-    private volatile boolean listedOnce, sendingRestore;
+    private volatile boolean listedOnce, sendingRestore, greeted;
     private volatile long lastOk;
     private volatile String lastError;
     private boolean warnedNoKey;
@@ -89,7 +89,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         getServer().getPluginManager().registerEvents(this, this);
         Objects.requireNonNull(getCommand("mtcserver")).setTabCompleter(this);
         start();
-        getLogger().info("MTC Server Control is on. It checks " + site() + " every " + pollSeconds() + "s.");
+        banner();
     }
 
     @Override
@@ -163,6 +163,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         day = j.has("day") && !j.get("day").isJsonNull() ? j.get("day").getAsInt() : 0;
         known = true; lastOk = System.currentTimeMillis(); lastError = null;
         applyBackupFromWebsite(j);
+        if (!greeted) { greeted = true; connectedLine(); }
         applyTeams(managed && j.has("teams") && j.get("teams").isJsonObject() ? j.getAsJsonObject("teams") : null);
         JsonElement tb = j.get("tab");
         tabHeader = managed && tb != null && tb.isJsonObject() ? str(tb.getAsJsonObject(), "header") : "";
@@ -263,6 +264,36 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         String pre = prefixOf.get(norm(e.getPlayer().getName()));
         if (pre == null) return;
         e.setFormat(pre.replace("%", "%%") + ChatColor.RESET + "%1$s" + ChatColor.DARK_GRAY + " » " + ChatColor.RESET + "%2$s");
+    }
+
+    // ------------------------------------------------------------------ the startup banner in the console
+    private static final String G = "\u00a76", Y = "\u00a7e", W = "\u00a7f", D = "\u00a78", A = "\u00a77", OK = "\u00a7a", BAD = "\u00a7c", B = "\u00a7l", R = "\u00a7r";
+    private void say(String s) { Bukkit.getConsoleSender().sendMessage(s); }
+    private void row(String k, String v) { say("  " + D + "\u2502 " + A + String.format("%-9s", k) + R + v); }
+    private void banner() {
+        String key = getConfig().getString("key", "").trim(), ev = getConfig().getString("event", "").trim();
+        say("");
+        say(G + B + "   __  __ _____ ___ " + R + "  " + Y + B + "MC Thamizh Creators");
+        say(G + B + "  |  \\/  |_   _/ __|" + R + "  " + W + "Server Control " + OK + "v" + getDescription().getVersion());
+        say(G + B + "  | |\\/| | | || (__ " + R + "  " + A + "Event server, teams & backups");
+        say(G + B + "  |_|  |_| |_| \\___|" + R + "  " + D + site().replaceFirst("^https?://", ""));
+        say("  " + D + "\u250c" + "\u2500".repeat(52));
+        row("Website", W + site() + D + " every " + pollSeconds() + "s");
+        row("Key", key.isEmpty() ? BAD + "\u2718 missing " + A + "(Admin > Events > Server control)" : OK + "\u2714 set");
+        row("Event", ev.isEmpty() ? W + "follows the live event" : Y + ev);
+        row("Teams", getConfig().getBoolean("teams.enabled", true) ? OK + "\u2714 tab + chat prefixes" : A + "off");
+        row("Backups", backup.linked() ? OK + "\u2714 Google Drive linked" : A + "settings come from the website");
+        JsonObject rr = backup.takeRestoreResult();
+        if (rr != null) row("Restore", rr.has("ok") && rr.get("ok").getAsBoolean() ? OK + "\u2714 just restored " + W + str(rr, "name") : BAD + "\u2718 restore failed: " + str(rr, "error"));
+        say("  " + D + "\u2514" + "\u2500".repeat(52));
+        say(key.isEmpty() ? "  " + BAD + "Paste the key into config.yml, then run " + W + "mtcserver reload" : "  " + A + "Connecting to the website...");
+        say("");
+    }
+    /** once, when the website first answers */
+    private void connectedLine() {
+        String state = !managed ? A + "no live event, server left open" : (open ? OK + B + "OPEN" : BAD + B + "CLOSED") + R + A + " \u00b7 " + Y + eventTitle + (hours.isEmpty() ? "" : A + " \u00b7 " + W + hours);
+        say("  " + OK + "\u2714 " + W + "Connected to the MTC website " + D + "\u2502 " + state);
+        say("  " + OK + "\u2714 " + W + "Backups " + D + "\u2502 " + (backup.enabled() && backup.linked() ? A + backup.scheduleText() : backup.linked() ? A + "linked, but turned off (Admin > Backups)" : A + "not set up (Admin > Backups)"));
     }
 
     // ------------------------------------------------------------------ backups: settings, Drive sign-in and buttons from the website
