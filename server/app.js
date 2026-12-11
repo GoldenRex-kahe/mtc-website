@@ -1875,7 +1875,9 @@ on('DELETE', '/api/admin/announcements/:id', async (req, res, p) => {
 on('GET', '/api/admin/export', async (req, res) => {
   needAdmin(req);
   res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="mtc-data-${new Date().toISOString().slice(0, 10)}.json"`, 'Cache-Control': 'no-store' });
-  res.end(JSON.stringify({ exportedAt: store.now(), db: D(), creatorsExtra: yt.readExtras() }, null, 1));
+  // the Google Drive sign-in and app secret stay out of downloads
+  const db = JSON.parse(JSON.stringify(D())); if (db.settings && db.settings.plugin && db.settings.plugin.drive) { delete db.settings.plugin.drive.refreshToken; delete db.settings.plugin.drive.clientSecret; }
+  res.end(JSON.stringify({ exportedAt: store.now(), db, creatorsExtra: yt.readExtras() }, null, 1));
 });
 on('POST', '/api/admin/backups', async req => { needAdmin(req); return { name: store.backup('manual'), backups: store.listBackups() }; });
 on('GET', '/api/admin/backups/:name', async (req, res, p) => {

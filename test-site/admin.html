@@ -790,13 +790,14 @@ async function activityTab() {
 
 /* ---------------- backups ---------------- */
 function backupsTab() {
-  $('#pane').innerHTML = `<div class="grid2">
+  $('#pane').innerHTML = `<div id="wbBox" style="margin-bottom:22px"></div><h2 style="font-size:13px;margin:0 0 12px">WEBSITE DATA</h2><div class="grid2">
     <div class="card accent"><h2>KEEP A COPY</h2>
       <p>The site saves a backup every day and keeps the last 30. Download a copy now and then and keep it somewhere else too (Google Drive, a USB stick).</p>
       <div class="row"><a class="btn" href="/api/admin/export">DOWNLOAD ALL DATA</a><button class="btn grey" id="bk">BACKUP NOW</button></div>
       <p class="soft small" style="margin-top:14px">Uploaded screenshots live in the <code>data/uploads</code> folder. Copy that folder too.</p></div>
     <div class="card"><h2>SAVED BACKUPS</h2>${D.backups.length ? `<div class="list">${D.backups.map(b => `<div class="item"><span class="grow small">${esc(b.name)}<br><span class="soft">${Math.round(b.size / 1024)} KB</span></span><a class="btn grey sm" href="/api/admin/backups/${encodeURIComponent(b.name)}">DOWNLOAD</a></div>`).join('')}</div>` : '<p class="soft">None yet.</p>'}</div></div>`;
   $('#bk').onclick = () => act(() => api('/api/admin/backups', {method: 'POST'}), r => 'Saved ' + r.name);
+  MTCX.worldBackups($('#wbBox'));
 }
 start(); MTC.foot();
 </script>

@@ -47,22 +47,32 @@ teams:
   # Bedrock players joining through Geyser/Floodgate get this in front of their name (usually ".")
   bedrock-prefix: "."
 
-# World backups to Google Drive (see the README for the 5-minute setup)
+# World backups to Google Drive. The easy way: set everything on the website (Admin > Backups):
+# the Google app, the sign-in, the folder and the schedule. The website then hands them to this server,
+# so a new server only needs site and key above. The settings below are used only when the website has none.
 backup:
   enabled: false
+  # What to back up: server = the whole server folder (worlds, plugins and their data, configs;
+  # not Paper's download caches or logs), worlds = only the worlds
+  what: server
+  # Leave these out of a whole-server backup (paths from the server folder, e.g. "plugins/dynmap/web")
+  exclude: []
   # How often (hours). 0 = only after closing / by hand
   every-hours: 6
+  # Or fixed times every day (IST, 24-hour), e.g. ["06:00", "18:00"]. When set, every-hours is not used.
+  times: []
   # Also back up 1 minute after the server closes for the day
   after-close: true
   # How many backups to keep in Drive (older ones are deleted)
   keep: 10
-  # Only these worlds (empty = all worlds)
+  # Only these worlds (empty = all worlds; for "worlds" backups)
   worlds: []
   # Tell players in chat when a backup starts and ends
   announce: true
-  name-prefix: mtc-backup
+  # Backups are named "MTC Backup - <event> Day N - 11 Dec 2026, 06.35 PM IST (why).zip"
+  name-prefix: MTC Backup
   google:
-    # From Google Cloud: an OAuth client of type "TVs and Limited Input devices"
+    # From Google Cloud: an OAuth client of type "TVs and Limited Input devices" (or set it on the website)
     client-id: ""
     client-secret: ""
     # The Drive folder the plugin makes for its backups

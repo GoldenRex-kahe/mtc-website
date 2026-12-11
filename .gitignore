@@ -6,3 +6,6 @@ creators-extra.json
 # plugin build leftovers
 plugin/build/
 *.log
+
+# Google OAuth client files (paste the values in Admin > Backups instead)
+client_secret*.json

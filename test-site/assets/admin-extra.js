@@ -537,7 +537,7 @@
       <p class="soft small">The <b>MTC Server Control</b> plugin on the Minecraft server opens and closes it by itself, using each event's <b>daily server hours</b>. At closing time it kicks players with a message and keeps them out until the next opening. <b>Staff can always join</b> (LuckPerms groups admin, dev, founder, owner, or the <code>mtc.bypass</code> permission). The server-list MOTD changes too.</p>
       ${seen ? `<p class="small">Last check-in: <b>${ago < 90 ? ago + ' seconds ago' : esc(fmt(seen.at))}</b> · ${seen.players}/${seen.max} players${seen.mc ? ' · ' + esc(seen.mc) : ''}${seen.slug ? ' · event <code>' + esc(seen.slug) + '</code>' : ''}</p>` : ''}
       ${seen && seen.backup && seen.backup.mode ? (() => { const b = seen.backup, sz = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : (n / 1048576).toFixed(1) + ' MB';
-        return `<p class="small">Google Drive backups: ${b.mode === 'off' ? '<b>off</b> <span class="soft">(backup.enabled in the plugin config)</span>' : b.mode === 'unlinked' ? '<b>not linked</b> <span class="soft">(run <code>mtcserver backup link</code> in the server console)</span>' : '<b>on</b>'}${b.busy ? ' · <b>backing up now…</b>' : ''}${b.okAt ? ` · last good backup <b>${esc(fmt(new Date(b.okAt).toISOString()))}</b> (${sz(b.size)})` : ''}${b.error ? ` · <span class="err">last try failed: ${esc(b.error)}</span>` : ''}</p>`; })() : ''}
+        return `<p class="small">Google Drive backups: ${b.mode === 'off' ? '<b>off</b> <span class="soft">(backup.enabled in the plugin config)</span>' : b.mode === 'unlinked' ? '<b>not linked</b> <span class="soft">(sign in to Google in Admin → Backups)</span>' : '<b>on</b>'}${b.busy ? ' · <b>backing up now…</b>' : ''}${b.okAt ? ` · last good backup <b>${esc(fmt(new Date(b.okAt).toISOString()))}</b> (${sz(b.size)})` : ''}${b.error ? ` · <span class="err">last try failed: ${esc(b.error)}</span>` : ''}</p>`; })() : ''}
       ${st.managed ? `<div class="card" style="background:#0d0804;margin:12px 0">
         <div class="row"><b style="flex:1">${esc(st.event.title)}</b><span class="badge ${st.open ? 'live' : 'rejected'}">${st.open ? 'OPEN' : 'CLOSED'}</span></div>
         <p class="soft small" style="margin:6px 0">${esc(WHY[st.why] || st.why)}${st.hours ? ' · daily hours ' + esc(st.hours) : ''}</p>
@@ -708,5 +708,104 @@
       }; tick();
     };
   }
-  window.MTCX = { remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
+
+  /* ---- Minecraft world backups on Google Drive: Google app, sign-in, folder, schedule, list, restore ---- */
+  async function worldBackups(box) {
+    if (!document.getElementById('wb-css')) document.head.insertAdjacentHTML('beforeend', `<style id="wb-css">
+      .wb-step{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;padding:12px 14px;background:#0d0804;border:3px solid #000;margin-top:10px}
+      .wb-step>b{display:grid;place-items:center;width:30px;height:30px;background:var(--accent,#f7931e);color:#000;font:12px var(--display);border:2px solid #000}
+      .wb-step.ok>b{background:#3c8527;color:#fff}.wb-step h4{margin:4px 0 6px;font:11px/1.6 var(--display)}
+      .wb-step p{margin:4px 0;font-size:14px;color:var(--soft);overflow-wrap:anywhere}
+      .wb-code{font:22px var(--display);letter-spacing:.12em;background:#000;border:3px solid var(--accent,#f7931e);padding:10px 14px;display:inline-block;margin:6px 0}
+      .wb-item{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:12px 14px;background:#0d0804;border:3px solid #000;margin-top:8px}
+      .wb-item .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}.wb-item .chips span{font-size:12px;background:#1f150c;border:1px solid #3a2a1a;padding:1px 7px}
+      .wb-item .acts{display:flex;flex-wrap:wrap;gap:6px;justify-content:flex-end}
+      .wb-link{background:none;border:0;padding:0;color:var(--accent,#f7931e);text-decoration:underline;cursor:pointer;font:inherit}
+      @media(max-width:640px){.wb-item{grid-template-columns:1fr}.wb-item .acts{justify-content:flex-start}}
+    </style>`);
+    let d; try { d = await api('/api/admin/drive'); } catch (x) { box.innerHTML = `<div class="card"><h2>MINECRAFT SERVER BACKUPS</h2><p class="msg err">${esc(x.message)}</p></div>`; return; }
+    const sz = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.round(n / 1024) + ' KB';
+    const pl = d.plugin, bk = (pl.seen && pl.seen.backup) || {}, set = d.settings;
+    const appOk = d.app.clientId && d.app.hasSecret, editApp = box._editApp || !appOk;
+    const busy = bk.busy || d.pending.length || d.restoring || d.signin;
+    const step = (n, ok, title, body) => `<div class="wb-step${ok ? ' ok' : ''}"><b>${ok ? '✓' : n}</b><div><h4>${title}</h4>${body}</div></div>`;
+    const appBody = editApp ? `<p>In <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noopener">Google Cloud → Credentials</a> make an <b>OAuth client ID</b> of type <b>TVs and Limited Input devices</b>, and turn on the <b>Google Drive API</b>. Then upload its JSON file, or paste the ID and secret.</p>
+        <div class="row" style="margin-top:8px"><label class="btn grey sm" style="margin:0;cursor:pointer">UPLOAD THE CLIENT JSON FILE<input type="file" id="wb_json" accept=".json,application/json" hidden></label></div>
+        <div class="grid2" style="margin-top:8px"><div><label for="wb_id">Client ID</label><input type="text" id="wb_id" value="${esc(d.app.clientId)}" placeholder="....apps.googleusercontent.com" autocomplete="off"></div>
+        <div><label for="wb_secret">Client secret</label><input type="password" id="wb_secret" placeholder="${d.app.hasSecret ? 'Saved (type to change)' : 'GOCSPX-...'}" autocomplete="new-password"></div></div>
+        <div class="row" style="margin-top:8px"><button class="btn sm" id="wb_saveapp">SAVE</button>${appOk ? '<button class="btn grey sm" id="wb_cancelapp">CANCEL</button>' : ''}</div>`
+      : `<p>Client <code>…${esc(d.app.clientId.slice(-38))}</code> · secret saved. <button class="wb-link" id="wb_editapp" style="margin:0">Change</button></p>`;
+    const signBody = !appOk ? '<p>Save the Google app first.</p>'
+      : d.signin ? `<p>Open <a href="${esc(d.signin.url)}" target="_blank" rel="noopener"><b>${esc(d.signin.url.replace(/^https?:\/\//, ''))}</b></a> and type this code, then allow access:</p><div class="wb-code">${esc(d.signin.code)}</div>
+          ${d.signin.error ? `<p class="err">${esc(d.signin.error)}</p>` : '<p class="small">This page updates by itself when you are done.</p>'}`
+      : d.linked ? `<p>Signed in${d.linkedBy ? ' (on ' + esc(d.linkedBy) + (d.linkedAt ? ', ' + esc(fmt(d.linkedAt)) : '') + ')' : ''}. The plugin can only see the files it makes itself, nothing else in the Drive. <button class="wb-link" id="wb_signout" style="margin:0">Sign out</button></p>`
+      : '<p>Sign in with the Google account whose Drive should keep the backups.</p><button class="btn sm" id="wb_signin">SIGN IN WITH GOOGLE</button>';
+    const folderBody = !d.linked ? '<p>Sign in first.</p>' : `<p>Backups go to <b>📁 ${esc(d.folder ? d.folder.name : 'MTC Backups')}</b> in the Drive. <button class="wb-link" id="wb_folder" style="margin:0">Change folder</button></p><div id="wb_folders"></div>`;
+    const t = set || { enabled: bk.mode === 'on', what: 'server', mode: 'every', everyHours: 6, times: [], afterClose: true, keep: 10 };
+    const schedBody = `<label class="check"><input type="checkbox" id="wb_on"${t.enabled ? ' checked' : ''}> Take backups</label>
+      <div class="row" style="gap:16px;margin-top:6px;align-items:center"><span>Back up:</span><label class="check" style="margin:0"><input type="radio" name="wb_what" value="server"${t.what !== 'worlds' ? ' checked' : ''}> The whole server <span class="soft small">(worlds, plugins and their data, configs)</span></label>
+        <label class="check" style="margin:0"><input type="radio" name="wb_what" value="worlds"${t.what === 'worlds' ? ' checked' : ''}> Worlds only</label></div>
+      <div class="row" style="gap:16px;margin-top:6px;align-items:center"><label class="check" style="margin:0"><input type="radio" name="wb_mode" value="every"${t.mode !== 'times' ? ' checked' : ''}> Every</label>
+        <input type="number" id="wb_every" min="0" max="168" step="0.5" value="${t.everyHours || 6}" style="width:80px" aria-label="Hours between backups"> hours</div>
+      <div class="row" style="gap:16px;margin-top:6px;align-items:center"><label class="check" style="margin:0"><input type="radio" name="wb_mode" value="times"${t.mode === 'times' ? ' checked' : ''}> Every day at</label>
+        <input type="text" id="wb_times" value="${esc((t.times || []).join(', '))}" placeholder="06:00, 18:00" style="max-width:220px" aria-label="Times of day"> <span class="soft small">24-hour, India time</span></div>
+      <label class="check" style="margin-top:6px"><input type="checkbox" id="wb_after"${t.afterClose ? ' checked' : ''}> Also 1 minute after the server closes for the day</label>
+      <div class="row" style="align-items:center;margin-top:6px">Keep the newest <input type="number" id="wb_keep" min="1" max="100" value="${t.keep || 10}" style="width:80px" aria-label="Backups to keep"> backups <span class="soft small">(older ones are deleted)</span></div>
+      <div class="row" style="margin-top:8px"><button class="btn sm" id="wb_savesched">SAVE SCHEDULE</button>${set ? '' : '<span class="soft small">Not saved yet: the plugin uses its config.yml until you save.</span>'}</div>`;
+    const fileCard = f => `<div class="wb-item"><div><b style="overflow-wrap:anywhere">${esc(f.name.replace(/\.zip$/i, ''))}</b>
+        <div class="chips"><span>${f.kind === 'server' ? '📁 Whole server' : '🌍 Worlds only'}</span>${f.event ? `<span>🎮 ${esc(f.event)}${+f.day ? ' · Day ' + esc(f.day) : ''}</span>` : ''}${f.reason ? `<span>${/close/.test(f.reason) ? '🌙' : /^by /.test(f.reason) ? '👤' : '⏰'} ${esc(f.reason)}</span>` : ''}<span>${esc(fmt(f.at))}</span><span>${sz(f.size)}</span>${f.worlds ? `<span>🌍 ${esc(f.worlds)}</span>` : ''}</div></div>
+      <div class="acts"><button class="btn sm" data-wbr="${esc(f.id)}" data-n="${esc(f.name)}">RESTORE</button><a class="btn grey sm" href="/api/admin/drive/backups/${encodeURIComponent(f.id)}/download">DOWNLOAD</a>
+        <a class="btn grey sm" href="https://drive.google.com/file/d/${encodeURIComponent(f.id)}/view" target="_blank" rel="noopener">DRIVE</a><button class="btn red sm" data-wbd="${esc(f.id)}" data-n="${esc(f.name)}">DELETE</button></div></div>`;
+    const status = [
+      d.restoring ? `<p class="msg info">♻️ Restoring <b>${esc(d.restoring.name)}</b>: the server downloaded it and is restarting. <b>If the server stays off, press START in Pterodactyl.</b> The files are put back while it starts.${/whole server/i.test(d.restoring.msg || '') ? ' A whole-server restore stops the server once more right after (so plugins load the restored files): press START again if needed.' : ''}</p>` : '',
+      d.lastRestore ? `<p class="msg ${d.lastRestore.ok ? 'ok' : 'err'}">${d.lastRestore.ok ? '✅ Restored' : '❌ Restore failed for'} <b>${esc(d.lastRestore.name)}</b> (${esc(fmt(d.lastRestore.at))})${d.lastRestore.ok ? (d.lastRestore.server ? ': whole server, ' + d.lastRestore.files + ' files' : d.lastRestore.worlds ? ': ' + esc(d.lastRestore.worlds) : '') + '. What was there before is kept in <code>plugins/MTCServerControl/restore/previous</code>.' : ': ' + esc(d.lastRestore.error) + '. The old worlds were put back.'}</p>` : '',
+      bk.busy ? `<p class="msg info">⏳ The server is busy: <b>${esc(bk.progress || 'working')}</b>…</p>` : '',
+      ...d.pending.map(c => `<p class="msg info">⌛ ${c.type === 'restore' ? 'Restore of <b>' + esc(c.name) + '</b>' : 'Backup now'} is waiting for the server to pick it up (${esc(fmt(c.at))}).</p>`),
+      bk.error ? `<p class="msg err">Last backup failed: ${esc(bk.error)}</p>` : ''].join('');
+    box.innerHTML = `<div class="card ${d.linked ? 'accent' : ''}"><div class="row"><h2 style="margin:0;flex:1">MINECRAFT SERVER BACKUPS</h2>
+        <span class="badge ${pl.connected ? 'live' : 'withdrawn'}">${pl.connected ? 'SERVER CONNECTED' + (pl.seen.v ? ' · ' + esc(pl.seen.v) : '') : 'SERVER OFFLINE'}</span></div>
+      <p class="soft small">Saved to Google Drive by the MTC plugin. Set everything here once: every server with the plugin and the website key gets it automatically, so a new server needs no sign-in.</p>
+      ${step(1, appOk && !editApp, 'GOOGLE APP', appBody)}${step(2, d.linked, 'GOOGLE SIGN-IN', signBody)}${step(3, d.linked && d.folder, 'FOLDER', folderBody)}${step(4, set && set.enabled, 'SCHEDULE', schedBody)}
+      <h3 style="margin-top:22px">SNAPSHOTS</h3>${status}
+      <div class="row"><button class="btn" id="wb_now"${d.linked ? '' : ' disabled'}>BACKUP NOW</button>${bk.okAt ? `<span class="soft small">Last good backup ${esc(fmt(new Date(bk.okAt).toISOString()))} (${sz(bk.size)})</span>` : ''}</div>
+      ${d.listError ? `<p class="msg err">${esc(d.listError)}</p>` : ''}
+      ${d.files.length ? d.files.map(fileCard).join('') : `<p class="soft">${d.linked ? 'No backups in this folder yet.' : 'Sign in to Google to see the backups.'}</p>`}
+      ${d.log.length ? `<details style="margin-top:12px"><summary class="small">Recent button results</summary>${d.log.slice(0, 8).map(l => `<p class="small ${l.ok ? '' : 'err'}">${l.ok ? '✓' : '✗'} ${esc(fmt(l.done))} · ${l.type === 'restore' ? 'Restore ' + esc(l.name) : 'Backup now'} (by ${esc(l.by)}): ${esc(l.msg)}</p>`).join('')}</details>` : ''}
+      <details style="margin-top:12px"><summary><b>LOST THE SERVER? RESTORE ON A NEW ONE</b></summary><div class="sc-steps">
+        <div class="wb-step"><b>1</b><div><p>Make a new Minecraft server (same Paper version or newer) and put <b>MTCServerControl 1.3.0+</b> in its <code>plugins</code> folder. <a href="/api/admin/plugin/jar">Download the .jar</a></p></div></div>
+        <div class="wb-step"><b>2</b><div><p>Start it once, then in <code>plugins/MTCServerControl/config.yml</code> set <code>site</code> and paste the <b>key</b> from Events → Server control. Run <code>mtcserver reload</code>.</p></div></div>
+        <div class="wb-step"><b>3</b><div><p>This card shows <b>SERVER CONNECTED</b>. Press <b>RESTORE</b> on a snapshot. The server downloads it and restarts; if it stays off, press <b>START</b> in Pterodactyl.</p></div></div>
+      </div><p class="soft small">A whole-server backup has the worlds, plugins with their data, configs and the server jar (not Paper's download caches or logs). The new server keeps its own port and IP from the panel. The plugin keeps the new server's key and its own newer jar.</p></details></div>`;
+
+    const again = (ms) => { clearTimeout(box._t); box._t = setTimeout(() => { if (document.body.contains(box) && (busy || !box.contains(document.activeElement))) worldBackups(box); }, ms); };
+    const run = (p, ok) => p.then(r => { if (ok) toast(typeof ok === 'function' ? ok(r) : ok); worldBackups(box); }).catch(x => toast(x.message, true));
+    const q = s => box.querySelector(s);
+    if (q('#wb_editapp')) q('#wb_editapp').onclick = () => { box._editApp = true; worldBackups(box); };
+    if (q('#wb_cancelapp')) q('#wb_cancelapp').onclick = () => { box._editApp = false; worldBackups(box); };
+    if (q('#wb_json')) q('#wb_json').onchange = e => { const f = e.target.files[0]; if (!f) return; f.text().then(txt => {
+      let j; try { j = JSON.parse(txt); } catch { return toast('That file is not JSON.', true); }
+      const c = j.installed || j.web || j; if (!c.client_id) return toast('No client_id in that file.', true);
+      q('#wb_id').value = c.client_id; q('#wb_secret').value = c.client_secret || ''; toast('Read the file. Press SAVE.'); }); };
+    if (q('#wb_saveapp')) q('#wb_saveapp').onclick = () => { box._editApp = false; run(api('/api/admin/drive/app', { method: 'PUT', body: { clientId: q('#wb_id').value, clientSecret: q('#wb_secret').value } }), 'Google app saved.'); };
+    if (q('#wb_signin')) q('#wb_signin').onclick = () => run(api('/api/admin/drive/signin', { method: 'POST' }));
+    if (q('#wb_signout')) q('#wb_signout').onclick = () => { if (confirm('Sign out of Google? Backups stop until someone signs in again. The backups already in Drive stay there.')) run(api('/api/admin/drive/signout', { method: 'POST' }), 'Signed out.'); };
+    if (q('#wb_folder')) q('#wb_folder').onclick = () => { const fb = q('#wb_folders'); fb.innerHTML = '<p class="soft small">Loading folders…</p>';
+      api('/api/admin/drive/folders').then(r => {
+        fb.innerHTML = `${r.folders.length ? `<div class="list">${r.folders.map(f => `<div class="item"><span class="grow">📁 ${esc(f.name)} <span class="soft small">${esc(fmt(f.at))}</span></span>${f.id === r.current ? '<span class="badge live">IN USE</span>' : `<button class="btn grey sm" data-wbf="${esc(f.id)}">USE</button>`}</div>`).join('')}</div>` : ''}
+          <p class="soft small">Google only lets the plugin see folders it made itself, so these are the folders made from here or by the plugin. To use a new one:</p>
+          <div class="row"><input type="text" id="wb_newf" placeholder="New folder name, e.g. MTC Season 2" maxlength="100" style="max-width:280px"><button class="btn sm" id="wb_mkf">MAKE AND USE</button></div>`;
+        fb.querySelectorAll('[data-wbf]').forEach(b => b.onclick = () => run(api('/api/admin/drive/folder', { method: 'POST', body: { id: b.dataset.wbf } }), 'Folder changed. New backups go there.'));
+        q('#wb_mkf').onclick = () => run(api('/api/admin/drive/folder', { method: 'POST', body: { name: q('#wb_newf').value } }), r2 => `Made 📁 ${r2.folder.name}. New backups go there.`);
+      }).catch(x => { fb.innerHTML = `<p class="msg err">${esc(x.message)}</p>`; }); };
+    q('#wb_savesched').onclick = () => run(api('/api/admin/drive/settings', { method: 'PUT', body: { enabled: q('#wb_on').checked, what: (box.querySelector('[name=wb_what]:checked') || {}).value, mode: (box.querySelector('[name=wb_mode]:checked') || {}).value, everyHours: q('#wb_every').value, times: q('#wb_times').value, afterClose: q('#wb_after').checked, keep: q('#wb_keep').value } }), 'Schedule saved. The server uses it within 15 seconds.');
+    q('#wb_now').onclick = () => run(api('/api/admin/drive/command', { method: 'POST', body: { type: 'backup' } }), 'Asked the server for a backup. It starts within 15 seconds.');
+    box.querySelectorAll('[data-wbr]').forEach(b => b.onclick = () => {
+      const t2 = prompt(`Restore "${b.dataset.n}"?\n\nThe Minecraft server kicks everyone, downloads this backup and restarts with it (a whole-server backup also puts back plugins and configs, then restarts once more). What is there now is kept in plugins/MTCServerControl/restore/previous until the next restore.\n\nType RESTORE to go on.`);
+      if (t2 && t2.trim().toUpperCase() === 'RESTORE') run(api('/api/admin/drive/command', { method: 'POST', body: { type: 'restore', fileId: b.dataset.wbr, name: b.dataset.n } }), 'Restore sent. The server picks it up within 15 seconds.');
+    });
+    box.querySelectorAll('[data-wbd]').forEach(b => b.onclick = () => { if (confirm(`Delete "${b.dataset.n}" from Google Drive? It goes to the Drive bin.`)) run(api('/api/admin/drive/backups/' + encodeURIComponent(b.dataset.wbd), { method: 'DELETE' }), 'Deleted.'); });
+    again(busy ? 5000 : 30000);
+  }
+
+  window.MTCX = { worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
 })();

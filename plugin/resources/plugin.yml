@@ -1,10 +1,12 @@
 name: MTCServerControl
-version: 1.2.0
+version: 1.3.0
 main: cloud.kovaihost.mtc.MTCServerControl
 api-version: '1.18'
+# loads before the worlds, so a restore from the website can swap the world folders first
+load: STARTUP
 author: MC Thamizh Creators
 website: https://mtc.kovaihost.cloud
-description: Opens and closes the MTC event server on the website's schedule (kick messages, MOTD), website teams in tab and chat, Drive backups.
+description: Opens and closes the MTC event server on the website's schedule (kick messages, MOTD), website teams in tab and chat, Drive backups and one-click restore.
 commands:
   mtcserver:
     description: MTC Server Control status, refresh and reload

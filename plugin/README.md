@@ -9,7 +9,8 @@ OPEN NOW / CLOSE NOW buttons in **Admin > Events > Server control**).
 - The server-list MOTD shows OPEN / CLOSED, the opening time and the day (Day 3 of 7).
 - Before closing: chat warnings with a sound at 30, 15, 10, 5, 2 and 1 minutes, big titles in the last 5 minutes,
   a countdown boss bar for the last 10 minutes and a 10-to-1 seconds countdown. A title when it opens.
-- World backups to Google Drive: every few hours and right after the server closes; keeps the newest 10.
+- Backups to Google Drive of the whole server (or worlds only), on a schedule set on the website and right after the server closes;
+  the website lists them and restores one with one click, also on a brand-new server.
 
 ## Install
 1. Download `MTCServerControl.jar` from Admin > Events > Server control and put it in `plugins/` (Paper, Purpur or Spigot 1.18+, Java 17+). Restart.
@@ -32,29 +33,31 @@ or random teams are drawn), and admins can press AUTO-PICK TEAMS or change a pla
 follows within one check (15 s). Turn parts off in `config.yml` under `teams:`. `/mtcserver status` shows the
 team count.
 
-## Google Drive backups (one-time setup, about 5 minutes)
-The plugin signs in with Google's "TV" sign-in (a short code you type at google.com/device) and asks only for
-**drive.file**: it can see and change only the files it makes itself (its "MTC Backups" folder), nothing else in the Drive.
+## Google Drive backups (set up on the website)
 
-1. Go to https://console.cloud.google.com/ and make a project (any name, e.g. "MTC Backups").
-2. APIs & Services → Library → **Google Drive API** → Enable.
-3. APIs & Services → OAuth consent screen (Google Auth Platform) → External → fill in the app name and your email.
-   Under **Audience**, press **Publish app** (otherwise Google signs you out every 7 days). It is fine that it is not verified:
-   only you sign in.
-4. Credentials → Create credentials → **OAuth client ID** → type **TVs and Limited Input devices** → Create.
-5. Put the Client ID and Client secret in `config.yml` under `backup.google`, set `backup.enabled: true`, then run `mtcserver reload`.
-6. Run `mtcserver backup link` in the console. Open the link it shows, type the code, pick the Google account and press **Allow**.
-   (Google may say the app is unverified: Advanced → Go to … (unsafe) — it is your own app.)
-7. Run `mtcserver backup now` to test. The zip appears in "MTC Backups" in that Google Drive.
+Everything is set in the website's **Admin → Backups**, once. The website hands it to every server that has
+the plugin and the website key, so a new server needs no sign-in.
 
-The sign-in is saved in `plugins/MTCServerControl/google-drive.json` — keep that file private. `mtcserver backup unlink` removes it.
-Backups need free space on the server for one zip of the worlds while it uploads.
-`mtcserver backup` shows the status; the website's Admin → Events → Server control card shows the last backup too.
+1. In https://console.cloud.google.com/ make a project, turn on the **Google Drive API**, and set up the
+   OAuth consent screen (External; add your Google account as a test user).
+2. Credentials → Create credentials → **OAuth client ID** → type **TVs and Limited Input devices**. Download its JSON.
+3. Admin → Backups → **Google app**: upload that JSON (or paste the client ID and secret) → SAVE.
+4. **SIGN IN WITH GOOGLE**: open the link, type the code, allow. The plugin can only see the files it makes itself.
+5. Pick or make the **folder**, set the **schedule** (whole server or worlds only, every N hours or fixed times), SAVE.
 
-Commands (`mtc.admin`, ops by default): `/mtcserver status`, `/mtcserver refresh`, `/mtcserver reload`,
-`/mtcserver backup` (status), `/mtcserver backup now`, `/mtcserver backup link`, `/mtcserver backup unlink` (alias `/mtcs`).
+A whole-server backup has the worlds, plugins with their data, configs and the server jar; Paper's download caches
+(`cache`, `libraries`, `versions`), logs and this plugin's own folder are left out (`backup.exclude` adds more).
+Backups are named like `MTC Backup - Chunk & Bound Day 3 - 11 Dec 2026, 06.35 PM IST (after closing).zip`.
 
-If the website cannot be reached, the plugin keeps its last known state (a fresh start with no answer leaves the server open).
+**Restore** (Admin → Backups → RESTORE): the server downloads the backup and restarts. While it starts, before the
+worlds load, the plugin puts the files back (what was there goes to `plugins/MTCServerControl/restore/previous`).
+A whole-server restore then stops the server once more without saving, so plugins load the restored files on the
+next start: press START in the panel if it does not come back by itself. The server keeps its own port and IP.
+
+**Lost the server?** Make a new one, add this plugin, set `site` and `key` in `config.yml`, `mtcserver reload`,
+then press RESTORE on the website.
+
+The old way still works: client ID/secret in `config.yml` and `mtcserver backup link` in the console.
 
 ## Build
 `build.bat` (needs JDK 17+; compiles every file in `src`). `libs/` has the Spigot API and Gson, used only to compile.

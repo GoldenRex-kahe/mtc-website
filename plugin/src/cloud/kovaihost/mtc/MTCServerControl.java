@@ -63,6 +63,8 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     private volatile boolean known, managed, open = true;
     private volatile String motd, kick = "", deny = "", forStaff = "", why = "", eventTitle = "", hours = "";
     private volatile long closesAt, opensAt;
+    private volatile int day;
+    private volatile boolean listedOnce, sendingRestore;
     private volatile long lastOk;
     private volatile String lastError;
     private boolean warnedNoKey;
@@ -83,6 +85,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         saveDefaultConfig();
         getConfig().options().copyDefaults(true); saveConfig();   // new settings (backup, boss bar) appear in an older config.yml
         backup = new DriveBackup(this);
+        backup.applyPendingRestore();   // a restore asked for on the website: swap the worlds now, before Minecraft loads them (load: STARTUP)
         getServer().getPluginManager().registerEvents(this, this);
         Objects.requireNonNull(getCommand("mtcserver")).setTabCompleter(this);
         start();
@@ -157,7 +160,9 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         JsonElement ev = j.get("event");
         eventTitle = ev != null && ev.isJsonObject() ? str(ev.getAsJsonObject(), "title") : "";
         closesAt = time(j, "closesAt"); opensAt = time(j, "opensAt");
+        day = j.has("day") && !j.get("day").isJsonNull() ? j.get("day").getAsInt() : 0;
         known = true; lastOk = System.currentTimeMillis(); lastError = null;
+        applyBackupFromWebsite(j);
         applyTeams(managed && j.has("teams") && j.get("teams").isJsonObject() ? j.getAsJsonObject("teams") : null);
         JsonElement tb = j.get("tab");
         tabHeader = managed && tb != null && tb.isJsonObject() ? str(tb.getAsJsonObject(), "header") : "";
@@ -169,7 +174,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 getLogger().info("The server is now CLOSED (" + why + "). Kicking everyone except staff.");
                 hideBar();
                 // a backup right after closing, when nobody is playing
-                if (backup.enabled() && backup.linked() && getConfig().getBoolean("backup.after-close", true))
+                if (backup.enabled() && backup.linked() && backup.afterClose())
                     Bukkit.getScheduler().runTaskLater(this, () -> backup.run(Bukkit.getConsoleSender(), "after closing"), 20L * 60);
             }
             for (Player p : new ArrayList<>(Bukkit.getOnlinePlayers())) {
@@ -260,6 +265,61 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         e.setFormat(pre.replace("%", "%%") + ChatColor.RESET + "%1$s" + ChatColor.DARK_GRAY + " » " + ChatColor.RESET + "%2$s");
     }
 
+    // ------------------------------------------------------------------ backups: settings, Drive sign-in and buttons from the website
+    String eventTitle() { return managed ? eventTitle : ""; }
+    int eventDay() { return managed ? day : 0; }
+
+    private void applyBackupFromWebsite(JsonObject j) {
+        JsonElement bs = j.get("backup");
+        backup.applyWeb(bs != null && bs.isJsonObject() ? bs.getAsJsonObject() : null);
+        JsonElement dr = j.get("drive");
+        if (dr != null && dr.isJsonObject()) backup.importLink(dr.getAsJsonObject());
+        if (!listedOnce && backup.linked()) { listedOnce = true; backup.reportList(); }
+        JsonObject rr = backup.takeRestoreResult();
+        if (rr != null && !sendingRestore) {
+            sendingRestore = true;
+            Bukkit.getScheduler().runTaskAsynchronously(this, () -> { JsonObject r = new JsonObject(); r.add("restore", rr); if (report(r)) backup.restoreResultSent(); sendingRestore = false; });
+        }
+        JsonElement cm = j.get("commands");
+        if (cm == null || !cm.isJsonArray()) return;
+        for (JsonElement ce : cm.getAsJsonArray()) {
+            if (!ce.isJsonObject()) continue;
+            JsonObject c = ce.getAsJsonObject(); String id = str(c, "id"), type = str(c, "type"), by = str(c, "by");
+            if (id.isEmpty() || backup.seenCommand(id)) continue;   // each button press runs once, also across restarts
+            switch (type) {
+                case "backup":
+                    if (!backup.linked()) ack(id, false, "Google Drive is not linked on the server.");
+                    else if (backup.busy()) ack(id, false, "Busy: " + backup.progress);
+                    else { backup.run(Bukkit.getConsoleSender(), "by " + (by.isEmpty() ? "website" : by)); ack(id, true, "Backup started."); }
+                    break;
+                case "restore": backup.restore(id, str(c, "fileId"), str(c, "name"), by); break;
+                case "delete": backup.delete(id, str(c, "fileId")); break;
+                case "list": backup.reportList(); ack(id, true, "Listed."); break;
+                default: ack(id, false, "Plugin " + getDescription().getVersion() + " does not know \"" + type + "\". Update the plugin.");
+            }
+        }
+    }
+
+    /** send something to the website (backup list, button results). Blocks: never call it on the main thread. */
+    boolean report(JsonObject body) {
+        if (Bukkit.isPrimaryThread()) { Bukkit.getScheduler().runTaskAsynchronously(this, () -> report(body)); return true; }
+        String key = getConfig().getString("key", "").trim();
+        if (key.isEmpty()) return false;
+        try {
+            HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create(site() + "/api/plugin/report")).timeout(Duration.ofSeconds(20))
+                    .header("Authorization", "Bearer " + key).header("Content-Type", "application/json").header("X-MTC", "1")
+                    .header("User-Agent", "MTCServerControl/" + getDescription().getVersion()).POST(HttpRequest.BodyPublishers.ofString(body.toString())).build(), HttpResponse.BodyHandlers.ofString());
+            if (r.statusCode() != 200) getLogger().warning("The website did not take the backup report: " + r.statusCode());
+            return r.statusCode() == 200;
+        } catch (Exception ex) { getLogger().warning("Could not send the backup report to the website: " + ex.getMessage()); return false; }
+    }
+    /** the result of a website button */
+    void ack(String id, boolean ok, String msg) {
+        JsonObject a = new JsonObject(); a.addProperty("id", id); a.addProperty("ok", ok); a.addProperty("msg", msg == null ? "" : msg);
+        JsonArray arr = new JsonArray(); arr.add(a); JsonObject r = new JsonObject(); r.add("acks", arr);
+        report(r);
+    }
+
     // ------------------------------------------------------------------ every second: warnings before closing
     private void tick() {
         if (!known || !managed || !open || closesAt <= 0) { hideBar(); return; }
@@ -346,8 +406,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 else {
                     s.sendMessage(P + ChatColor.WHITE + "Google Drive backups: " + (backup.enabled() ? ChatColor.GREEN + "ON" : ChatColor.RED + "OFF (backup.enabled in config.yml)")
                             + ChatColor.GRAY + " · " + (backup.linked() ? ChatColor.GREEN + "linked" : ChatColor.RED + "not linked (/" + label + " backup link)"));
-                    s.sendMessage(ChatColor.GRAY + " Every " + getConfig().getDouble("backup.every-hours", 6) + " h, keeps " + getConfig().getInt("backup.keep", 10)
-                            + (getConfig().getBoolean("backup.after-close", true) ? ", and after the server closes" : "") + ". Last: " + ChatColor.WHITE + backup.lastInfo());
+                    s.sendMessage(ChatColor.GRAY + " Schedule: " + backup.scheduleText() + ". Last: " + ChatColor.WHITE + backup.lastInfo());
                     if (backup.busy()) s.sendMessage(ChatColor.YELLOW + " Running now: " + backup.progress);
                 }
                 return true;

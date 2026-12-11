@@ -77,13 +77,18 @@ module.exports = function install(x) {
   }
 
   // ---- the plugin's question (needs the plugin key)
-  on('GET', '/api/plugin/state', async (req, res, p, url) => {
+  function pluginAuth(req) {
     const got = Buffer.from(String(req.headers.authorization || '').replace(/^Bearer\s+/i, '')), want = Buffer.from(P().key);
     if (got.length !== want.length || !crypto.timingSafeEqual(got, want)) throw err(401, 'Wrong plugin key. Copy it from Admin > Events > Server control.');
+  }
+  on('GET', '/api/plugin/state', async (req, res, p, url) => {
+    pluginAuth(req);
     const q = k => url.searchParams.get(k) || '';
     P().seen = { at: new Date().toISOString(), players: +q('players') || 0, max: +q('max') || 0, mc: q('mc').slice(0, 60), v: q('v').slice(0, 20), slug: q('event').slice(0, 80), staffOnline: +q('staff') || 0,
-      backup: { mode: q('bk').slice(0, 10), okAt: +q('bkok') || 0, size: +q('bksize') || 0, error: q('bkerr').slice(0, 200), busy: q('bkbusy') === '1' } };
-    return stateOf(pickEvent(q('event')));
+      backup: { mode: q('bk').slice(0, 10), okAt: +q('bkok') || 0, size: +q('bksize') || 0, error: q('bkerr').slice(0, 200), busy: q('bkbusy') === '1', progress: q('bkprog').slice(0, 80), linked: q('bklinked') === '1' } };
+    expireCmds();
+    // backups: the schedule, the Drive sign-in + folder, and buttons pressed on the website
+    return { ...stateOf(pickEvent(q('event'))), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, name: c.name, by: c.by })) };
   });
 
   // ---- admin
@@ -106,5 +111,185 @@ module.exports = function install(x) {
     res.writeHead(200, { 'Content-Type': 'application/java-archive', 'Content-Disposition': 'attachment; filename="MTCServerControl.jar"', 'Cache-Control': 'no-store' });
     res.end(fs.readFileSync(JAR));
   });
-  return { stateOf, NO_LOG: ['GET /api/plugin/state'] };
+
+  // ======================================================================== Minecraft world backups (Google Drive)
+  // The website keeps the Google app (client id + secret), the Drive sign-in and the folder, and hands them to the
+  // plugin with every answer, so any server with the plugin key can back up and restore. The website also reads
+  // the backup list straight from Drive, so the list is there even when the Minecraft server is gone.
+  const DR = () => (P().drive = P().drive || {});
+  const GOOG = 'https://www.googleapis.com/drive/v3';
+  let gAccess = null, gUntil = 0, signin = null, listCache = null;
+  const gFetch = (u, o = {}) => fetch(u, { ...o, signal: AbortSignal.timeout(o.timeout || 20000) });
+  async function form(url, body) {
+    const r = await gFetch(url, { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(body).toString() });
+    return r.json().catch(() => ({}));
+  }
+  async function gToken() {
+    const d = DR(); if (!d.refreshToken) throw err(400, 'Sign in to Google first (Admin > Backups).');
+    if (gAccess && Date.now() < gUntil) return gAccess;
+    const t = await form('https://oauth2.googleapis.com/token', { client_id: d.clientId, client_secret: d.clientSecret, refresh_token: d.refreshToken, grant_type: 'refresh_token' });
+    if (!t.access_token) throw err(400, `Google refused the saved sign-in (${t.error || 'no answer'}). Sign in to Google again.`);
+    gAccess = t.access_token; gUntil = Date.now() + ((t.expires_in || 3600) - 60) * 1000; return gAccess;
+  }
+  async function gApi(pathq, o = {}) {
+    const r = await gFetch(GOOG + pathq, { ...o, headers: { Authorization: 'Bearer ' + await gToken(), ...(o.headers || {}) } });
+    if (r.status === 204) return {};
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw err(r.status === 404 ? 404 : 502, 'Google Drive: ' + ((j.error && j.error.message) || r.status));
+    return j;
+  }
+  const driveForPlugin = () => { const d = DR(); return d.refreshToken ? { refreshToken: d.refreshToken, folderId: d.folderId || '', clientId: d.clientId, clientSecret: d.clientSecret } : undefined; };
+  const okId = id => /^[A-Za-z0-9_-]{10,200}$/.test(String(id || ''));
+  async function ensureFolder() {
+    const d = DR(); if (d.folderId) return d.folderId;
+    const f = await gApi('/files?fields=id,name', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: d.folderName || 'MTC Backups', mimeType: 'application/vnd.google-apps.folder' }) });
+    d.folderId = f.id; d.folderName = f.name; store.save(); return f.id;
+  }
+  async function listBackups(force) {
+    const d = DR(); if (!d.refreshToken || !d.folderId) return [];
+    if (!force && listCache && listCache.folder === d.folderId && Date.now() - listCache.at < 30e3) return listCache.files;
+    const q = encodeURIComponent(`'${d.folderId}' in parents and trashed=false`);
+    const j = await gApi(`/files?q=${q}&orderBy=createdTime%20desc&pageSize=200&fields=${encodeURIComponent('files(id,name,size,createdTime,mimeType,appProperties)')}`);
+    const files = (j.files || []).filter(f => /\.zip$/i.test(f.name) || f.mimeType === 'application/zip').map(f => ({ id: f.id, name: f.name, size: +f.size || 0, at: f.createdTime, ...(f.appProperties || {}) }));
+    listCache = { folder: d.folderId, at: Date.now(), files }; return files;
+  }
+
+  // ---- buttons for the plugin (backup now, restore). Each runs once; the plugin answers with an ack.
+  const CMDS = () => (P().cmds = P().cmds || []), LOG = () => (P().cmdLog = P().cmdLog || []);
+  const logCmd = (c, ok, msg) => { LOG().unshift({ ...c, done: new Date().toISOString(), ok, msg: String(msg || '').slice(0, 300) }); P().cmdLog = LOG().slice(0, 20); };
+  function expireCmds() {
+    const keep = [];
+    for (const c of CMDS()) { if (Date.now() - new Date(c.at) > 10 * 60e3) logCmd(c, false, 'The Minecraft server did not pick this up within 10 minutes (offline, or an old plugin).'); else keep.push(c); }
+    if (keep.length !== CMDS().length) { P().cmds = keep; store.save(); }
+  }
+  const backupCfg = () => P().backupCfg || null;
+
+  // plugin: report back (button results, the restore result, its own Drive sign-in for upgrades from 1.2)
+  on('POST', '/api/plugin/report', async req => {
+    pluginAuth(req);
+    const b = await readBody(req, 512 * 1024);
+    for (const a of Array.isArray(b.acks) ? b.acks.slice(0, 20) : []) {
+      const i = CMDS().findIndex(c => c.id === a.id); if (i < 0) continue;
+      const [c] = CMDS().splice(i, 1); logCmd(c, !!a.ok, a.msg);
+      if (c.type === 'restore' && a.ok) P().restoring = { name: c.name, at: new Date().toISOString(), by: c.by, msg: String(a.msg || '').slice(0, 300) };
+    }
+    if (b.restore && typeof b.restore === 'object') {
+      P().lastRestore = { name: String(b.restore.name || '').slice(0, 200), ok: !!b.restore.ok, error: String(b.restore.error || '').slice(0, 300), worlds: String(b.restore.worlds || '').slice(0, 200), server: !!b.restore.server, files: +b.restore.files || 0, at: new Date(+b.restore.at || Date.now()).toISOString() };
+      delete P().restoring;
+    }
+    // a plugin that signed in by itself (console) gives its sign-in to the website, if the website has none yet
+    if (b.drive && typeof b.drive === 'object' && b.drive.refreshToken && !DR().refreshToken) {
+      Object.assign(DR(), { refreshToken: String(b.drive.refreshToken), folderId: String(b.drive.folderId || ''), clientId: String(b.drive.clientId || ''), clientSecret: String(b.drive.clientSecret || ''), by: 'the plugin', at: new Date().toISOString() });
+      gAccess = null;
+    }
+    if (Array.isArray(b.backups)) { P().pluginList = b.backups.slice(0, 200).map(f => ({ id: String(f.id), name: String(f.name).slice(0, 200), size: +f.size || 0, at: f.createdTime, ...(f.appProperties || {}) })); listCache = null; }
+    store.save(); return { ok: true };
+  });
+
+  // ---- admin: everything on one card
+  on('GET', '/api/admin/drive', async req => {
+    needAdmin(req); expireCmds();
+    const d = DR(), seen = P().seen || null, connected = !!(seen && Date.now() - new Date(seen.at) < 90e3);
+    let files = [], listError = '';
+    if (d.refreshToken) { try { await ensureFolder(); files = await listBackups(); } catch (x) { listError = x.message; files = P().pluginList || []; } }
+    return { app: { clientId: d.clientId || '', hasSecret: !!d.clientSecret }, linked: !!d.refreshToken, email: d.email || '', linkedBy: d.by || '', linkedAt: d.at || '',
+      folder: d.folderId ? { id: d.folderId, name: d.folderName || 'MTC Backups' } : null,
+      signin: signin && Date.now() < signin.until ? { url: signin.url, code: signin.code, until: new Date(signin.until).toISOString(), error: signin.error || '' } : null,
+      settings: backupCfg(), plugin: { connected, seen: seen ? { at: seen.at, v: seen.v, backup: seen.backup } : null },
+      files, listError, pending: CMDS(), log: LOG(), restoring: P().restoring || null, lastRestore: P().lastRestore || null };
+  });
+  // the Google app: client id + secret (from Google Cloud, OAuth client of type "TVs and Limited Input devices")
+  on('PUT', '/api/admin/drive/app', async req => {
+    needAdmin(req); const b = await readBody(req), d = DR();
+    const id = String(b.clientId || '').trim(), secret = String(b.clientSecret || '').trim();
+    if (!/^[\w.-]+\.apps\.googleusercontent\.com$/.test(id)) throw err(400, 'That does not look like a Google client ID (it ends with .apps.googleusercontent.com).');
+    if (!secret && !d.clientSecret) throw err(400, 'Paste the client secret too.');
+    if (id !== d.clientId) { delete d.refreshToken; delete d.email; gAccess = null; }   // a sign-in belongs to one Google app
+    d.clientId = id; if (secret) d.clientSecret = secret; store.save(); return { ok: true };
+  });
+  // sign in to Google on the website: Google shows a code to type at google.com/device
+  on('POST', '/api/admin/drive/signin', async req => {
+    needAdmin(req); const d = DR();
+    if (!d.clientId || !d.clientSecret) throw err(400, 'Save the Google client ID and secret first.');
+    const r = await form('https://oauth2.googleapis.com/device/code', { client_id: d.clientId, scope: 'https://www.googleapis.com/auth/drive.file' });
+    if (!r.device_code) throw err(400, 'Google said: ' + (r.error_description || r.error || 'no code') + (r.error === 'invalid_client' ? '. Check the client ID and secret, and that the client type is "TVs and Limited Input devices".' : ''));
+    const s = signin = { url: r.verification_url || 'https://www.google.com/device', code: r.user_code, until: Date.now() + (r.expires_in || 1800) * 1000, every: Math.max(5, r.interval || 5) };
+    (async function wait() {
+      while (signin === s && Date.now() < s.until) {
+        await new Promise(ok => setTimeout(ok, s.every * 1000));
+        if (signin !== s) return;
+        let t; try { t = await form('https://oauth2.googleapis.com/token', { client_id: d.clientId, client_secret: d.clientSecret, device_code: r.device_code, grant_type: 'urn:ietf:params:oauth:grant-type:device_code' }); } catch { continue; }
+        if (t.refresh_token) {
+          const same = d.refreshToken && d.folderId;   // keep the folder if it is still reachable with the new sign-in
+          d.refreshToken = t.refresh_token; d.by = 'the website'; d.at = new Date().toISOString(); gAccess = t.access_token; gUntil = Date.now() + ((t.expires_in || 3600) - 60) * 1000;
+          if (same) { try { await gApi(`/files/${d.folderId}?fields=id`); } catch { delete d.folderId; } }
+          signin = null; listCache = null; store.save(); return;
+        }
+        if (t.error === 'slow_down') s.every += 5; else if (t.error !== 'authorization_pending') { s.error = t.error_description || t.error || 'sign-in failed'; return; }
+      }
+    })().catch(() => {});
+    return { ok: true, url: s.url, code: s.code };
+  });
+  on('POST', '/api/admin/drive/signout', async req => {
+    needAdmin(req); const d = DR(); delete d.refreshToken; delete d.email; gAccess = null; signin = null; listCache = null; store.save(); return { ok: true };
+  });
+  // folders: with the safe drive.file permission Google only shows folders made by this app
+  on('GET', '/api/admin/drive/folders', async req => {
+    needAdmin(req);
+    const q = encodeURIComponent("mimeType='application/vnd.google-apps.folder' and trashed=false");
+    const j = await gApi(`/files?q=${q}&orderBy=createdTime%20desc&pageSize=100&fields=${encodeURIComponent('files(id,name,createdTime)')}`);
+    return { folders: (j.files || []).map(f => ({ id: f.id, name: f.name, at: f.createdTime })), current: DR().folderId || '' };
+  });
+  on('POST', '/api/admin/drive/folder', async req => {
+    needAdmin(req); const b = await readBody(req), d = DR();
+    if (b.id) { if (!okId(b.id)) throw err(400, 'Bad folder.'); const f = await gApi(`/files/${b.id}?fields=id,name,mimeType,trashed`); if (f.mimeType !== 'application/vnd.google-apps.folder' || f.trashed) throw err(400, 'That is not a folder.'); d.folderId = f.id; d.folderName = f.name; }
+    else {
+      const name = String(b.name || '').trim().slice(0, 100); if (!name) throw err(400, 'Type a folder name.');
+      const f = await gApi('/files?fields=id,name', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name, mimeType: 'application/vnd.google-apps.folder' }) });
+      d.folderId = f.id; d.folderName = f.name;
+    }
+    listCache = null; store.save(); return { ok: true, folder: { id: d.folderId, name: d.folderName } };
+  });
+  // schedule (the plugin uses these instead of its config.yml)
+  on('PUT', '/api/admin/drive/settings', async req => {
+    needAdmin(req); const b = await readBody(req);
+    const times = [...new Set((Array.isArray(b.times) ? b.times : String(b.times || '').split(/[\s,]+/)).map(t => String(t).trim()).filter(Boolean).map(t => {
+      const m = /^(\d{1,2})[:.](\d{2})$/.exec(t); if (!m || +m[1] > 23 || +m[2] > 59) throw err(400, `"${t}" is not a time. Use 24-hour times like 06:00 or 18:30.`);
+      return m[1].padStart(2, '0') + ':' + m[2]; }))].sort().slice(0, 12);
+    const mode = b.mode === 'times' ? 'times' : 'every';
+    if (mode === 'times' && !times.length) throw err(400, 'Add at least one time of day.');
+    const every = Math.max(0, Math.min(168, +b.everyHours || 0));
+    P().backupCfg = { enabled: !!b.enabled, what: b.what === 'worlds' ? 'worlds' : 'server', mode, everyHours: mode === 'every' ? every : 0, times: mode === 'times' ? times : [], afterClose: !!b.afterClose, keep: Math.max(1, Math.min(100, Math.round(+b.keep) || 10)) };
+    store.save(); return { ok: true, settings: P().backupCfg };
+  });
+  on('POST', '/api/admin/drive/command', async req => {
+    const u = needAdmin(req); const b = await readBody(req); expireCmds();
+    if (!['backup', 'restore'].includes(b.type)) throw err(400, 'Unknown button.');
+    if (!DR().refreshToken) throw err(400, 'Sign in to Google first.');
+    const seen = P().seen; if (!(seen && Date.now() - new Date(seen.at) < 90e3)) throw err(409, 'The Minecraft server is not connected. Start it with the MTC plugin and the website key, then try again.');
+    if (b.type === 'restore') {
+      if (!okId(b.fileId)) throw err(400, 'Pick a backup.');
+      if (!/^1\.([3-9]|\d\d)/.test(String(seen.v || ''))) throw err(409, `The server has plugin ${seen.v || '?'}; restore needs 1.3.0 or newer. Download the new .jar from Server control.`);
+      if (CMDS().some(c => c.type === 'restore')) throw err(409, 'A restore is already waiting for the server.');
+    }
+    if (CMDS().some(c => c.type === b.type && c.type === 'backup')) throw err(409, 'A backup is already waiting for the server.');
+    const c = { id: crypto.randomBytes(8).toString('hex'), type: b.type, fileId: b.type === 'restore' ? b.fileId : undefined, name: String(b.name || '').slice(0, 200), by: String((u && (u.name || u.un)) || 'admin').replace(/§/g, '').slice(0, 40), at: new Date().toISOString() };
+    CMDS().push(c); store.save(); return { ok: true, command: c };
+  });
+  on('DELETE', '/api/admin/drive/backups/:id', async (req, res, p) => {
+    needAdmin(req); if (!okId(p.id)) throw err(400, 'Bad backup.');
+    const files = await listBackups(true); if (!files.some(f => f.id === p.id)) throw err(404, 'That backup is not in the backup folder.');
+    await gApi('/files/' + p.id + '?fields=id', { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ trashed: true }) }); listCache = null;   // to the Drive bin, not gone for good return { ok: true };
+  });
+  // download a backup to your computer (streams from Drive through the website)
+  on('GET', '/api/admin/drive/backups/:id/download', async (req, res, p) => {
+    needAdmin(req); if (!okId(p.id)) throw err(400, 'Bad backup.');
+    const f = (await listBackups()).find(x => x.id === p.id); if (!f) throw err(404, 'That backup is not in the backup folder.');
+    const r = await fetch(`${GOOG}/files/${p.id}?alt=media`, { headers: { Authorization: 'Bearer ' + await gToken() } });
+    if (!r.ok) throw err(502, 'Google Drive refused the download (' + r.status + ').');
+    res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Disposition': `attachment; filename="${f.name.replace(/[^\w .,()&-]/g, '_')}"`, ...(f.size ? { 'Content-Length': f.size } : {}), 'Cache-Control': 'no-store' });
+    const { Readable } = require('stream'); Readable.fromWeb(r.body).pipe(res);
+  });
+
+  return { stateOf, NO_LOG: ['GET /api/plugin/state', 'POST /api/plugin/report', 'GET /api/admin/drive'] };
 };
