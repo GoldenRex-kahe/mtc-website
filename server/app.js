@@ -302,11 +302,11 @@ function sortName(s) { return String(s || '').normalize('NFKC').replace(/^[^\p{L
 
 // ---------------------------------------------------------------- event fields from the admin form
 // --- Discord alerts: DMs to members when an admin decides something, and a staff channel for new things to review
-const ALERT_KINDS = { registration: 'Event registrations', media: 'Showcase uploads', profile: 'Creator profiles', application: 'Join applications', member: 'Member verified / blocked / warned', reminder: 'Event reminders (1 hour and 10 min before)', community: 'Badges, ideas, polls and feedback', system: 'Problems: Minecraft server offline, backups failing, Google Drive, low disk, website errors', success: 'Good news: backups saved, restores done, Minecraft server on and off' };
+const ALERT_KINDS = { registration: 'Event registrations', media: 'Showcase uploads', profile: 'Creator profiles', application: 'Join applications', member: 'Member verified / blocked / warned', reminder: 'Event reminders (1 hour and 10 min before)', community: 'Badges, ideas, polls and feedback', system: 'Problems: Minecraft server offline, backups failing, Google Drive, low disk, website errors', success: 'Good news: backups saved, restores done, Minecraft server on and off', reports: 'Player reports from the Minecraft server (/report)' };
 const alertCfg = () => { const a = D().settings.alerts || {}; return { reportFails: a.reportFails !== false, logChannel: a.logChannel || '', dm: { ...Object.fromEntries(Object.keys(ALERT_KINDS).map(k => [k, true])), ...(a.dm || {}) }, staffChannel: a.staffChannel || '', staff: { ...Object.fromEntries(Object.keys(ALERT_KINDS).map(k => [k, true])), ...(a.staff || {}) },
   // staff role pinged on alerts that need someone to review (creator verification, showcase uploads, join applications)
   staffRole: a.staffRole !== undefined ? a.staffRole : STAFF_ROLE, staffPing: { ...Object.fromEntries(Object.keys(ALERT_KINDS).map(k => [k, PING_KINDS.includes(k)])), ...(a.staffPing || {}) } }; };
-const STAFF_ROLE = '1571445641421389885', PING_KINDS = ['profile', 'media', 'application', 'system'];
+const STAFF_ROLE = '1571445641421389885', PING_KINDS = ['profile', 'media', 'application', 'system', 'reports'];
 const COL = { ok: 0x4c9a2a, no: 0xa63a2b, info: 0x3a78b8, new: 0xF7931E };
 const logAlert = x => { const l = D().settings.alertLog = D().settings.alertLog || []; l.push({ id: store.id(), at: store.now(), ...x }); if (l.length > 200) l.splice(0, l.length - 200); return l[l.length - 1]; };
 const dmError = e => e.code === 50007 ? 'Discord would not deliver it: their DMs are closed, or they left the server.' : e.code === 10013 ? 'That Discord account no longer exists.' : e.status === 429 ? 'Discord asked the bot to slow down. Try again in a minute.' : e.message;
@@ -2269,6 +2269,9 @@ setInterval(async () => {
 const bridge = require('./bridge')({ on, D, store, cfg, err, readBody, needAdmin, discord, logErr, gatewayState: () => gateway.state,
   pluginAuth: serverPlugin.pluginAuth, addCommand: serverPlugin.addCommand, pluginSeen: serverPlugin.pluginSeen, hooks: serverPlugin.hooks });
 bridge.NO_LOG.forEach(k => NO_LOG.add(k));
+// live server control: players, moderation, event controls, game settings, stats, console, restarts, plugin auto-update (server/live.js)
+const liveCtl = require('./live')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, logErr, pluginAuth: serverPlugin.pluginAuth, pluginSeen: serverPlugin.pluginSeen });
+liveCtl.NO_LOG.forEach(k => NO_LOG.add(k));
 // the bot's own avatar and banner (server/botprofile.js)
 require('./botprofile')({ on, cfg, err, readBody, needAdmin });
 // seasonal look (snow, Diwali lights...) (server/theme.js)

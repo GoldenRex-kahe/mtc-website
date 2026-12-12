@@ -55,7 +55,8 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
 
     private final HttpClient http = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(8)).build();
     private final AtomicBoolean polling = new AtomicBoolean();
-    private BukkitTask pollTask, tickTask, backupTask, bridgeTask, invTask;
+    private BukkitTask pollTask, tickTask, backupTask, bridgeTask, invTask, liveTask, restartTask;
+    LiveControl live;
     DriveBackup backup;
     ChatBridge bridge;
     InvSnapshots inv;
@@ -76,7 +77,8 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     private boolean warnedNoKey;
 
     // teams from the website: player name (lower case) -> scoreboard team id, and the chat prefix for that player
-    private static final String TEAM_ID = "mtc";   // our scoreboard teams are called mtc0, mtc1, ... and mtcsolo
+    private static final String TEAM_ID = "mtc";
+    private final Map<String, String> teamNames = new ConcurrentHashMap<>();   // scoreboard team id -> website team name   // our scoreboard teams are called mtc0, mtc1, ... and mtcsolo
     private final Map<String, String> teamOf = new ConcurrentHashMap<>();
     private final Map<String, String> prefixOf = new ConcurrentHashMap<>();
     private volatile String tabHeader = "", tabFooter = "";
@@ -93,7 +95,8 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         backup = new DriveBackup(this);
         backup.applyPendingRestore();   // a restore asked for on the website: swap the worlds now, before Minecraft loads them (load: STARTUP)
         loadWhitelistCache();           // so the whitelist works from the first second, even before the website answers
-        bridge = new ChatBridge(this); inv = new InvSnapshots(this);
+        bridge = new ChatBridge(this); inv = new InvSnapshots(this); live = new LiveControl(this);
+        getServer().getPluginManager().registerEvents(live, this);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(bridge, this);
         getServer().getPluginManager().registerEvents(inv, this);
@@ -108,6 +111,8 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         if (tickTask != null) tickTask.cancel();
         if (backupTask != null) backupTask.cancel();
         if (invTask != null) invTask.cancel();
+        if (liveTask != null) liveTask.cancel();
+        if (restartTask != null) restartTask.cancel();
         if (bridgeTask != null) bridgeTask.cancel();
         try { bridge.stopping(); } catch (Throwable ignored) {}   // "server stopped" in Discord
         if (bar != null) bar.removeAll();
@@ -132,6 +137,10 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         if (invTask != null) invTask.cancel();
         long every = 20L * 60 * Math.max(1, getConfig().getInt("inventory.auto-minutes", 5));
         invTask = Bukkit.getScheduler().runTaskTimer(this, inv::autoSave, every, every);   // inventory snapshots while playing
+        if (liveTask != null) liveTask.cancel();
+        liveTask = Bukkit.getScheduler().runTaskTimer(this, live::tick, 60L, 40L);   // live control on the website, every 2 seconds
+        if (restartTask != null) restartTask.cancel();
+        restartTask = Bukkit.getScheduler().runTaskTimer(this, live::restartTick, 20L, 20L);   // scheduled restarts
     }
 
     // ------------------------------------------------------------------ talking to the website
@@ -213,7 +222,10 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
 
     // ------------------------------------------------------------------ teams: colours and [Team] prefixes in the tab list and chat
     /** The name the website knows: lower case, without the Bedrock (Floodgate) prefix. */
-    private String norm(String name) {
+    /** the website team a player is in ("" = none) */
+    String teamNameOf(Player p) { String id = teamOf.get(norm(p.getName())); return id == null || id.equals(TEAM_ID + "solo") ? "" : teamNames.getOrDefault(id, ""); }
+    java.io.File jarFile() { return getFile(); }
+    String norm(String name) {
         String n = name == null ? "" : name.trim();
         String bp = getConfig().getString("teams.bedrock-prefix", ".");
         if (bp != null && !bp.isEmpty() && n.startsWith(bp)) n = n.substring(bp.length());
@@ -234,6 +246,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 JsonObject o = x.getAsJsonObject();
                 String id = str(o, "id"), name = str(o, "name");
                 if (id.isEmpty() || !id.startsWith(TEAM_ID)) continue;
+                teamNames.put(id, name);
                 ChatColor cc = color(str(o, "color"));
                 String prefix = cc + "[" + name + "] ";
                 Team team = sb.getTeam(id); if (team == null) team = sb.registerNewTeam(id);
@@ -305,6 +318,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         row("Event", ev.isEmpty() ? W + "follows the live event" : Y + ev);
         row("Teams", getConfig().getBoolean("teams.enabled", true) ? OK + "\u2714 tab + chat prefixes" : A + "off");
         row("Whitelist", wlOn ? OK + "\u2714 from the website: " + wlCount() + " players (Java + Bedrock)" + (Bukkit.hasWhitelist() ? A + " · vanilla /whitelist is on too, that's fine" : "") : A + "off (turn on per event on the website)");
+        row("Live", OK + "\u2714 players, moderation, event controls on the website" + (getConfig().getBoolean("auto-update", true) ? A + " \u00b7 auto-update on" : ""));
         row("Chat", A + "Discord bridge is set on the website");
         row("Inventory", getConfig().getBoolean("inventory.enabled", true) ? OK + "\u2714 snapshots on death, leave, every " + getConfig().getInt("inventory.auto-minutes", 5) + " min" : A + "off");
         row("Backups", backup.linked() ? OK + "\u2714 Google Drive linked" : A + "settings come from the website");
@@ -425,7 +439,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     private void ding(Player p, float pitch) { if (PLING != null && getConfig().getBoolean("warn-sound", true)) try { p.playSound(p.getLocation(), PLING, 1f, pitch); } catch (Exception ignored) {} }
 
     // ------------------------------------------------------------------ players
-    private boolean bypass(Player p) {
+    boolean bypass(Player p) {
         if (getConfig().getBoolean("ops-bypass", true) && p.isOp()) return true;
         for (String perm : getConfig().getStringList("bypass-permissions")) if (p.hasPermission(perm)) return true;
         return false;
@@ -448,7 +462,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
 
     // ------------------------------------------------------------------ auto-whitelist
     /** Bedrock players come through Geyser/Floodgate: their UUID starts with zeros, and their name usually with "." */
-    private boolean isBedrock(Player p) {
+    boolean isBedrock(Player p) {
         String bp = getConfig().getString("teams.bedrock-prefix", ".");
         return p.getUniqueId().getMostSignificantBits() == 0L || (bp != null && !bp.isEmpty() && p.getName().startsWith(bp));
     }
@@ -504,6 +518,8 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     // ------------------------------------------------------------------ /mtcserver
     @Override
     public boolean onCommand(CommandSender s, Command cmd, String label, String[] args) {
+        if (cmd.getName().equalsIgnoreCase("report")) { live.report(s, args); return true; }
+        if (cmd.getName().equalsIgnoreCase("rec")) { live.recording(s); return true; }
         String sub = args.length > 0 ? args[0].toLowerCase(Locale.ROOT) : "status";
         switch (sub) {
             case "reload":
@@ -528,6 +544,9 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 }
                 return true;
             }
+            case "spot":
+                live.spot(s, args);
+                return true;
             case "inv":
                 inv.command(s, args);
                 return true;
@@ -547,7 +566,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 if (!open && opensAt > 0) s.sendMessage(ChatColor.GRAY + " Opens at " + ChatColor.WHITE + CLOCK.format(Instant.ofEpochMilli(opensAt)));
                 return true;
             default:
-                s.sendMessage(P + ChatColor.GRAY + "/" + label + " <status|refresh|reload|backup [now|link|unlink]|inv <player>>");
+                s.sendMessage(P + ChatColor.GRAY + "/" + label + " <status|refresh|reload|backup [now|link|unlink]|inv <player>|spot <all|team>>");
                 return true;
         }
     }
@@ -555,7 +574,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     @Override
     public List<String> onTabComplete(CommandSender s, Command cmd, String alias, String[] args) {
         List<String> out = new ArrayList<>();
-        String[] opts = args.length == 1 ? new String[]{"status", "refresh", "reload", "backup", "inv"} : args.length == 2 && args[0].equalsIgnoreCase("backup") ? new String[]{"now", "link", "unlink", "status"} : new String[0];
+        String[] opts = args.length == 1 ? new String[]{"status", "refresh", "reload", "backup", "inv", "spot"} : args.length == 2 && args[0].equalsIgnoreCase("backup") ? new String[]{"now", "link", "unlink", "status"} : new String[0];
         for (String o : opts) if (o.startsWith(args[args.length - 1].toLowerCase(Locale.ROOT))) out.add(o);
         return out;
     }

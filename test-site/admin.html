@@ -177,7 +177,7 @@ function render() {
     <nav class="tabs tabgroups" role="tablist" aria-label="Admin sections">
       ${[['PEOPLE', [['apps', 'APPLICATIONS', D.pendingApps || 0], ['creators', 'CREATORS', pendProf], ['members', 'MEMBERS', 0]]],
          ['EVENTS', [['events', 'EVENTS', 0], ['regs', 'REGISTRATIONS', pendRegs], ['media', 'SHOWCASE', pendMedia], ['season', 'SEASON & BADGES', 0]]],
-         ['DISCORD & SERVER', [['news', 'MESSAGES', D.failedDms || 0], ['server', 'MC SERVER', 0], ['bot', 'BOT PROFILE', 0]]],
+         ['DISCORD & SERVER', [['news', 'MESSAGES', D.failedDms || 0], ['server', 'MC SERVER', 0], ['live', 'LIVE', 0], ['bot', 'BOT PROFILE', 0]]],
          ['WEBSITE', [['community', 'COMMUNITY', 0], ['site', 'POPUP & THEME', 0]]],
          ['SYSTEM', [['stats', 'STATS', 0], ['activity', 'ACTIVITY', 0], ['backups', 'BACKUPS', 0]]]]
         .map(([g, list]) => `<div class="tg"><span class="tg-l">${g}</span><div class="tg-b">${list.map(([k, l, n]) => `<button role="tab" aria-selected="${tab === k}" data-tab="${k}">${l}${n ? `<span class="count">${n}</span>` : ''}</button>`).join('')}</div></div>`).join('')}
@@ -192,6 +192,7 @@ function render() {
   };
   document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { tab = b.dataset.tab; sessionStorage.setItem('mtcTab', tab); editing = null; render(); });
   ({apps: appsTab, events: eventsTab, regs: regsTab, media: mediaTab, creators: creatorsTab, members: membersTab, news: newsTab, activity: activityTab, backups: backupsTab, community: () => MTCX.community($('#pane')), season: () => MTCX.season($('#pane')), stats: () => MTCX.stats($('#pane')),
+    live: () => MTCX.liveControl($('#pane')),
     server: () => { $('#pane').innerHTML = '<div id="scBox"></div><div id="brBox"></div><div id="invBox"></div>'; MTCX.serverControl($('#scBox')); MTCX.chatBridge($('#brBox')); MTCX.inventories($('#invBox')); }, bot: () => MTCX.botProfile($('#pane')),
     site: () => { $('#pane').innerHTML = '<div id="promoBox"></div><div id="thBox"></div>'; MTCX.promoCard($('#promoBox')); MTCX.seasonCard($('#thBox')); }}[tab] || eventsTab)();
 }

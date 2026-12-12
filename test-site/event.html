@@ -237,6 +237,7 @@ async function load() {
       ${win ? `<div class="winner"><span class="crown" aria-hidden="true">🏆</span><div><b>WINNER</b><strong>${esc(win.name)}</strong>${win.points ? `<span class="soft small">${esc(win.points)} pts</span>` : ''}</div></div>`
         : glance(e, d)}
     </div>
+    <div id="lbBox"></div>
     <nav class="ev-jump" aria-label="On this page">${jump.map(([id, l]) => `<a href="#${id}">${l}</a>`).join('')}</nav>
 
     <section id="overview" class="ev-sec">
@@ -275,6 +276,7 @@ async function load() {
       document.querySelectorAll('.sc-sort [data-sort]').forEach(x => x.setAttribute('aria-pressed', x === b)); }); }
   if ($('#galS')) bindGallery($('#galS'), d.media.filter(m => m.type !== 'youtube'));
   regBox(e, d.mine, u, who);
+  if (['live', 'completed'].includes(e.status)) leaderboard(e);
   submitBox(e, u);
   if ($('#liveStatus')) liveStatus(e);
   if ($('#tfBox')) teamFinder(e, u);
@@ -489,6 +491,17 @@ async function teamPanel(e, box, view) {
   const mk = $('#tmp_make'); if (mk) mk.onclick = () => act({action: 'create', name: $('#tmp_name').value});
   const jn = $('#tmp_join'); if (jn) jn.onclick = () => act({action: 'join', code: $('#tmp_code').value});
   const ak = $('#tmp_ask'); if (ak) ak.onclick = () => act({action: 'request', teamId: $('#tmp_team').value});
+}
+// live leaderboard from the Minecraft server (kills, deaths, playtime), refreshed every 30 s while the event is live
+async function leaderboard(e) {
+  const box = $('#lbBox'); if (!box) return;
+  let d; try { d = await api('/api/events/' + encodeURIComponent(e.slug) + '/leaderboard'); } catch { return; }
+  if (!d.players.length) { box.innerHTML = ''; return; }
+  const hm = m => m >= 60 ? Math.floor(m / 60) + 'h ' + (m % 60) + 'm' : m + 'm';
+  box.innerHTML = `<div class="card" style="margin-top:18px"><div class="row"><h2 style="margin:0;flex:1">🏆 ${d.live ? 'LIVE ' : ''}LEADERBOARD</h2>${d.live ? '<span class="badge live">LIVE</span>' : ''}</div>
+    ${d.teams.length ? `<h3 style="margin:12px 0 6px">TEAMS</h3><div class="tablewrap"><table><thead><tr><th>#</th><th>TEAM</th><th>KILLS</th><th>DEATHS</th><th>PLAYED</th></tr></thead><tbody>${d.teams.slice(0, 10).map((t, i) => `<tr><td>${i + 1}</td><td><b>${esc(t.team)}</b> <span class="soft small">${t.players}</span></td><td>${t.kills}</td><td>${t.deaths}</td><td>${hm(t.play)}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <h3 style="margin:12px 0 6px">PLAYERS</h3><div class="tablewrap"><table><thead><tr><th>#</th><th>PLAYER</th><th>KILLS</th><th>DEATHS</th><th>PLAYED</th></tr></thead><tbody>${d.players.slice(0, 15).map((p, i) => `<tr><td>${i + 1}</td><td>${p.online ? '<span title="Online now" style="color:#7fdc6c">●</span> ' : ''}<b>${esc(p.name)}</b>${p.team ? ` <span class="soft small">${esc(p.team)}</span>` : ''}</td><td>${p.kills}</td><td>${p.deaths}</td><td>${hm(p.play)}</td></tr>`).join('')}</tbody></table></div></div>`;
+  if (d.live) { clearTimeout(box._t); box._t = setTimeout(() => leaderboard(e), 30000); }
 }
 async function regBox(e, mine, u, who) {
   window._myId = u && u.id;

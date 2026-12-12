@@ -362,7 +362,7 @@
     const fmt = iso => new Intl.DateTimeFormat('en-IN', {day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}).format(new Date(iso));
     box.innerHTML = `<div class="grid2"><div class="card accent" style="margin:0"><h2>DM ALERTS TO MEMBERS</h2>
         <p class="soft small">When an admin approves or rejects something, the person gets a Discord DM from the bot, with buttons to the right page.</p>
-        ${kinds.filter(([k]) => k !== 'system' && k !== 'success').map(([k, l]) => `<label class="check"><input type="checkbox" data-dm="${k}"${a.dm[k] ? ' checked' : ''}> ${esc(l)}</label>`).join('')}
+        ${kinds.filter(([k]) => k !== 'system' && k !== 'success' && k !== 'reports').map(([k, l]) => `<label class="check"><input type="checkbox" data-dm="${k}"${a.dm[k] ? ' checked' : ''}> ${esc(l)}</label>`).join('')}
         <p class="soft small" style="margin-top:10px">When you reject something you can type a reason; it is included in the DM.</p></div>
       <div class="card accent" style="margin:0"><h2>STAFF ALERTS</h2>
         <p class="soft small">Post a note in a staff channel when something new needs review on the website.</p>

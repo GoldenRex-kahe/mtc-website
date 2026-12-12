@@ -88,3 +88,14 @@ inventory:
 
 # The Discord chat bridge (Minecraft chat <-> a Discord channel, joins, leaves, deaths, server on/off)
 # is set up on the website: Admin > MC Server > Discord chat.
+
+# Download newer versions of this plugin from the website by itself (used after the next restart)
+auto-update: true
+
+# Live control on the website (Admin > LIVE)
+live:
+  # Console commands admins may run from the website (the first word only). Nothing else runs.
+  allowed-commands: [say, tp, give, time, weather, gamemode, effect, clear, kill, spawnpoint, xp, tellraw, title, difficulty, gamerule, worldborder, playsound]
+  # X-ray hint to the staff when someone mines this many in 10 minutes
+  xray-diamonds: 24
+  xray-debris: 10

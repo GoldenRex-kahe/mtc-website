@@ -1,5 +1,5 @@
 name: MTCServerControl
-version: 1.5.0
+version: 1.6.0
 main: cloud.kovaihost.mtc.MTCServerControl
 api-version: '1.18'
 # loads before the worlds, so a restore from the website can swap the world folders first
@@ -10,10 +10,24 @@ description: Opens and closes the MTC event server on the website's schedule (ki
 commands:
   mtcserver:
     description: MTC Server Control status, refresh and reload
-    usage: /mtcserver <status|refresh|reload|backup [now|link|unlink]|inv <player> [restore <n>]>
+    usage: /mtcserver <status|refresh|reload|backup [now|link|unlink]|inv <player> [restore <n>]|spot <all|team>>
     aliases: [mtcs]
     permission: mtc.admin
+  report:
+    description: Tell the MTC staff about a player
+    usage: /report <player> <what happened>
+    permission: mtc.report
+  rec:
+    description: Recording mode (a red REC mark next to your name in tab)
+    usage: /rec
+    permission: mtc.rec
 permissions:
+  mtc.report:
+    description: Use /report
+    default: true
+  mtc.rec:
+    description: Use /rec
+    default: true
   mtc.admin:
     description: Use /mtcserver
     default: op
