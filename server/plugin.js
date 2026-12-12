@@ -358,10 +358,25 @@ module.exports = function install(x) {
     const { Readable } = require('stream'); Readable.fromWeb(r.body).pipe(res);
   });
 
+  // a Google Sheet from a CSV (Drive converts it); with fileId the same sheet is overwritten. Uses the website's Google sign-in.
+  async function sheetUpload(name, csv, fileId) {
+    const tok = await gToken();
+    if (fileId) {
+      const r = await gFetch(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media&fields=id,webViewLink`, { method: 'PATCH', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'text/csv; charset=UTF-8' }, body: csv, timeout: 30000 });
+      if (r.ok) return r.json();
+      if (r.status !== 404) { const j = await r.json().catch(() => ({})); throw err(502, 'Google Sheets: ' + ((j.error && j.error.message) || r.status)); }
+    }
+    const b = 'mtc' + crypto.randomBytes(8).toString('hex');
+    const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({ name, mimeType: 'application/vnd.google-apps.spreadsheet' })}\r\n--${b}\r\nContent-Type: text/csv; charset=UTF-8\r\n\r\n${csv}\r\n--${b}--`;
+    const r = await gFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id,webViewLink', { method: 'POST', headers: { Authorization: 'Bearer ' + tok, 'Content-Type': 'multipart/related; boundary=' + b }, body, timeout: 30000 });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw err(502, 'Google Sheets: ' + ((j.error && j.error.message) || r.status));
+    return j;
+  }
   // a button for the plugin from another part of the site (inventory restore)
   function addCommand(c) {
     expireCmds(); const cmd = { id: crypto.randomBytes(8).toString('hex'), at: new Date().toISOString(), ...c };
     CMDS().push(cmd); store.save(); return cmd;
   }
-  return { stateOf, pluginAuth, addCommand, hooks, pluginSeen: () => P().seen || null, NO_LOG: ['GET /api/plugin/state', 'POST /api/plugin/report', 'GET /api/admin/drive'] };
+  return { sheetUpload, driveLinked: () => !!DR().refreshToken, stateOf, pluginAuth, addCommand, hooks, pluginSeen: () => P().seen || null, NO_LOG: ['GET /api/plugin/state', 'POST /api/plugin/report', 'GET /api/admin/drive'] };
 };

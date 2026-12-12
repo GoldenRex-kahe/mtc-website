@@ -2224,6 +2224,44 @@ community.NO_LOG.forEach(k => NO_LOG.add(k));
 // the Minecraft plugin that opens and closes the event server (server/plugin.js)
 const serverPlugin = require('./plugin')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams, alertStaff });
 serverPlugin.NO_LOG.forEach(k => NO_LOG.add(k));
+// ---- live Google Sheets of registrations and join applications (like a Google Form connected to a sheet)
+const SHEETS = () => (D().settings.sheets = D().settings.sheets || {});
+function sheetOf(key) {
+  const cell = v => { const s = Array.isArray(v) ? v.join(', ') : v == null ? '' : String(v); return /[",\n\r]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const when = iso => iso ? new Date(iso).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '';
+  let name, fields, extra, rows;
+  if (key === 'apps') {
+    name = 'MTC join applications'; fields = applyForm();
+    extra = [['Name', a => a.name], ['Discord', a => a.username], ['YouTube', a => a.youtube], ['Channel', a => a.channelName || ''], ['Minecraft', a => a.mc], ['Status', a => a.joinedAt ? 'joined' : a.status], ['Applied', a => when(a.submittedAt)]];
+    rows = D().applications.map(a => ({ ...a, answers: appAnswers(a) }));
+  } else {
+    const e = evById(String(key).replace(/^ev:/, '')); if (!e) return null;
+    name = `${e.title} - registrations`; fields = e.form || [];
+    extra = [['Player', r => mcOf(r.userId, r.username).mc || r.mc || r.name], ['Discord name', r => r.name], ['Discord', r => r.username || ''], ['Team', r => r.team || ''], ['Status', r => r.status], ['Checked in', r => r.attended === true ? 'yes' : r.attended === false ? 'no-show' : ''], ['Registered', r => when(r.createdAt)], ['Note', r => r.note || '']];
+    rows = D().registrations.filter(r => r.eventId === e.id && r.status !== 'withdrawn');
+  }
+  const head = extra.map(x => x[0]).concat(fields.map(f => f.label));
+  const csv = [head.map(cell).join(',')].concat(rows.map(r => extra.map(x => cell(x[1](r))).concat(fields.map(f => cell(r.answers && r.answers[f.id]))).join(','))).join('\r\n');
+  return { name, csv };
+}
+async function pushSheet(key) {
+  const s = SHEETS()[key], data = sheetOf(key); if (!data) throw err(404, 'Not found.');
+  const hash = crypto.createHash('sha1').update(data.name + data.csv).digest('hex');
+  const f = await serverPlugin.sheetUpload(data.name, data.csv, s && s.id);
+  SHEETS()[key] = { id: f.id, url: f.webViewLink || `https://docs.google.com/spreadsheets/d/${f.id}/edit`, at: store.now(), hash, error: '' }; store.save();
+  return SHEETS()[key];
+}
+on('GET', '/api/admin/sheets', async req => { needAdmin(req); return { drive: serverPlugin.driveLinked(), sheets: Object.fromEntries(Object.entries(SHEETS()).map(([k, v]) => [k, { url: v.url, at: v.at, error: v.error || '' }])) }; });
+on('POST', '/api/admin/sheets/:key', async (req, res, p) => { needAdmin(req); if (!serverPlugin.driveLinked()) throw err(400, 'Sign in to Google first (Admin → Backups).'); const s = await pushSheet(p.key); return { ok: true, url: s.url }; });
+on('DELETE', '/api/admin/sheets/:key', async (req, res, p) => { needAdmin(req); delete SHEETS()[p.key]; store.save(); return { ok: true }; });
+// every 3 minutes: sheets whose rows changed are updated
+setInterval(async () => {
+  if (!serverPlugin.driveLinked()) return;
+  for (const [key, s] of Object.entries(SHEETS())) {
+    try { const data = sheetOf(key); if (!data) continue; const hash = crypto.createHash('sha1').update(data.name + data.csv).digest('hex'); if (hash !== s.hash) await pushSheet(key); }
+    catch (e) { s.error = String(e.message || e).slice(0, 200); store.save(); }
+  }
+}, 3 * 60e3).unref();
 // Minecraft <-> Discord chat, server on/off, and player inventory snapshots (server/bridge.js)
 const bridge = require('./bridge')({ on, D, store, cfg, err, readBody, needAdmin, discord, logErr, gatewayState: () => gateway.state,
   pluginAuth: serverPlugin.pluginAuth, addCommand: serverPlugin.addCommand, pluginSeen: serverPlugin.pluginSeen, hooks: serverPlugin.hooks });

@@ -903,5 +903,30 @@
     box.querySelectorAll('[data-move]').forEach(s => s.onchange = () => go({ action: 'move', regId: s.dataset.move, toTeam: s.value }));
   }
 
-  window.MTCX = { teamsAdmin, chatBridge, inventories, worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
+
+  /* ---- answers of a form, like Google Forms "Responses": filters, % per choice, sheet download, live Google Sheet ---- */
+  async function answersPanel(box, o) {
+    // o = { key, title, fields, rows: [{ name, status, answers, ... }], filters: [[id, label, fn]], extra: [[column, fn]], file }
+    const f0 = box._f && o.filters.some(f => f[0] === box._f) ? box._f : o.filters[0][0];
+    box._f = f0;
+    const rows = o.rows.filter((o.filters.find(f => f[0] === f0) || o.filters[0])[2]);
+    let sh = {}; try { sh = await api('/api/admin/sheets'); } catch {}
+    const mine = (sh.sheets || {})[o.key];
+    box.innerHTML = `<details class="card" id="an_det" style="margin:14px 0"${window['_an_' + o.key] ? ' open' : ''}><summary><b>${esc(o.title)}</b> <span class="soft small">${o.rows.length} ${o.rows.length === 1 ? 'person' : 'people'}${o.fields.length ? ` · ${o.fields.length} question${o.fields.length === 1 ? '' : 's'}` : ''}</span></summary>
+      <div class="row" style="margin:10px 0;gap:6px">${o.filters.map(([id, label, fn]) => `<button class="btn sm ${id === f0 ? '' : 'grey'}" data-anf="${id}">${esc(label)} (${o.rows.filter(fn).length})</button>`).join('')}
+        <span style="flex:1"></span><button class="btn grey sm" id="an_csv">DOWNLOAD SHEET (EXCEL)</button>
+        ${mine ? `<a class="btn sm" href="${esc(mine.url)}" target="_blank" rel="noopener">OPEN GOOGLE SHEET</a>` : `<button class="btn sm" id="an_gs"${sh.drive ? '' : ' disabled title="Sign in to Google first: Admin → Backups"'}>MAKE A LIVE GOOGLE SHEET</button>`}</div>
+      ${mine ? `<p class="soft small" style="margin:0 0 8px">The Google Sheet updates by itself a few minutes after any change${mine.at ? ' (last ' + esc(fmt(mine.at)) + ')' : ''}.${mine.error ? ` <span class="err">Last update failed: ${esc(mine.error)}</span>` : ''} <button class="wb-link" id="an_sync">Update now</button> · <button class="wb-link" id="an_unlink">Stop updating</button></p>` : sh.drive ? '' : '<p class="soft small" style="margin:0 0 8px">To keep a live Google Sheet, sign in to Google in Admin → Backups first.</p>'}
+      ${MTCForms.summary(o.fields, rows)}</details>`;
+    wbCss();
+    const q = s => box.querySelector(s);
+    q('#an_det').ontoggle = () => { window['_an_' + o.key] = q('#an_det').open; };
+    box.querySelectorAll('[data-anf]').forEach(b => b.onclick = () => { box._f = b.dataset.anf; answersPanel(box, o); });
+    q('#an_csv').onclick = () => MTCForms.sheet(o.file, o.fields, rows, o.extra);
+    const gs = q('#an_gs'); if (gs) gs.onclick = () => { gs.disabled = true; api('/api/admin/sheets/' + encodeURIComponent(o.key), { method: 'POST' }).then(r => { toast('Google Sheet made. It updates by itself.'); window.open(r.url, '_blank', 'noopener'); answersPanel(box, o); }).catch(x => { toast(x.message, true); gs.disabled = false; }); };
+    const sy = q('#an_sync'); if (sy) sy.onclick = () => api('/api/admin/sheets/' + encodeURIComponent(o.key), { method: 'POST' }).then(() => { toast('Google Sheet updated.'); answersPanel(box, o); }).catch(x => toast(x.message, true));
+    const ul = q('#an_unlink'); if (ul) ul.onclick = () => { if (confirm('Stop updating this Google Sheet? The sheet stays in your Drive.')) api('/api/admin/sheets/' + encodeURIComponent(o.key), { method: 'DELETE' }).then(() => answersPanel(box, o)).catch(x => toast(x.message, true)); };
+  }
+
+  window.MTCX = { answersPanel, teamsAdmin, chatBridge, inventories, worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
 })();

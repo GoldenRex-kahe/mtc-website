@@ -202,6 +202,9 @@ let appFilter = 'pending';
 async function appsTab() {
   $('#pane').innerHTML = '<p class="soft">Loading applications...</p>';
   let d; try { d = await api('/api/admin/applications'); } catch (x) { $('#pane').innerHTML = `<p class="msg err">${esc(x.message)}</p>`; return; }
+  setTimeout(() => { if ($('#apAns')) MTCX.answersPanel($('#apAns'), { key: 'apps', title: 'APPLICATION ANSWERS & SHEET', fields: d.form || [], file: 'MTC join applications', rows: d.applications,
+    filters: [['all', 'Everyone', () => true], ['wait', 'Waiting', a => a.status === 'pending'], ['ok', 'Approved', a => a.status === 'approved'], ['no', 'Rejected', a => a.status === 'rejected']],
+    extra: [['Name', a => a.name], ['Discord', a => a.username], ['YouTube', a => a.youtube], ['Channel', a => a.channelName || ''], ['Minecraft', a => a.mc], ['Status', a => a.joinedAt ? 'joined' : a.status], ['Applied', a => (iso => iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')(a.submittedAt)]] }); }, 0);
   const all = d.applications, cnt = k => all.filter(a => k === 'waiting' ? a.status === 'approved' && !a.joinedAt : k === 'joined' ? !!a.joinedAt : a.status === k).length;
   const pick = a => appFilter === 'waiting' ? a.status === 'approved' && !a.joinedAt : appFilter === 'joined' ? !!a.joinedAt : appFilter === 'all' || a.status === appFilter;
   const list = all.filter(pick);
@@ -217,6 +220,7 @@ async function appsTab() {
   $('#pane').innerHTML = `<p class="soft small" style="margin-bottom:12px">People who are not in the Discord apply on <a href="/apply.html" target="_blank">/apply.html</a>. When you approve, the bot adds them to the server straight away if they allowed it. If not, it makes a one-time invite that skips the Discord application and shows it on their apply page; the invite is deleted when they join.</p>
     <div class="row" style="margin-bottom:14px">${[['pending', 'WAITING'], ['waiting', 'APPROVED, NOT JOINED'], ['joined', 'JOINED'], ['rejected', 'REJECTED'], ['all', 'ALL']].map(([k, l]) =>
       `<button class="btn sm ${appFilter === k ? '' : 'grey'}" data-af="${k}">${l} (${k === 'all' ? all.length : cnt(k)})</button>`).join('')}<button class="btn ghost sm" id="afEdit" style="margin-left:auto">✎ EDIT APPLICATION FORM</button></div>
+    <div id="apAns"></div>
     <div class="card accent" id="afBox" hidden><h2>APPLICATION FORM</h2><p class="soft small">Discord login, YouTube channel link and Minecraft username are always asked. Add, change or reorder the other questions here.</p>
       <div id="fbApp"></div><div class="row" style="margin-top:14px"><button class="btn" id="afSave" type="button">SAVE FORM</button><button class="btn ghost" id="afReset" type="button">RESET TO DEFAULT</button></div></div>
     ${list.length ? `<div class="list">${list.map(a => `<div class="card" style="margin:0">
@@ -469,10 +473,10 @@ function regsTab() {
       ${pend.length ? `<button class="btn green sm" id="okAll">APPROVE ALL ${pend.length} WAITING</button>` : ''}
       ${regFilter !== 'all' && ((D.events.find(x => x.id === regFilter) || {}).teamPlay || (((D.events.find(x => x.id === regFilter) || {}).teamSize || 1) > 1 ? 'teams' : 'solo')) === 'teams' ? `<button class="btn grey sm" id="tmBtn" title="Give every confirmed player without a team a team (random events: draw all teams again). The Minecraft plugin shows the teams in tab and chat.">👥 AUTO-PICK TEAMS</button>` : ''}
       ${regFilter !== 'all' ? `<button class="btn grey sm" id="wlBtn">WHITELIST</button><button class="btn grey sm" id="ciAll" title="Mark every confirmed player who is not checked yet as present">CHECK IN EVERYONE</button>` : ''}</div>
-    <div id="wlBox"></div><div id="tmAdmin"></div>
+    <div id="wlBox"></div><div id="tmAdmin"></div><div id="ansBox"></div>
     ${list.length ? `<div class="tablewrap"><table><thead><tr><th>PLAYER</th>${regFilter === 'all' ? '<th>EVENT</th>' : ''}<th>TEAM</th><th>NOTE</th><th>STATUS</th><th title="Check-in: ✓ was there, ✗ no-show">CHECK-IN</th><th></th></tr></thead><tbody>${list.map(r => `
       <tr><td><b>${esc(r.name)}</b>${r.mc ? `<br><span class="small" style="color:var(--accent)">MC: ${esc(r.mc)}</span>${MTC.edTag(r.mcEdition)}` : '<br><span class="small soft">no Minecraft name</span>'}<br><span class="soft small">${r.addedByAdmin ? 'added by admin' : esc(r.username || '')} · ${esc(day(r.createdAt))}</span></td>${regFilter === 'all' ? `<td>${esc(evName(r.eventId))}</td>` : ''}
-        <td><input type="text" maxlength="40" value="${esc(r.team || '')}" data-team="${r.id}" aria-label="Team for ${esc(r.name)}"></td><td class="small">${esc(r.note || '')}${MTCForms.answers((D.events.find(x => x.id === r.eventId) || {}).form, r.answers)}</td><td>${badge(r.status)}</td><td>${MTCX.checkCell(r)}</td>
+        <td><input type="text" maxlength="40" value="${esc(r.team || '')}" data-team="${r.id}" aria-label="Team for ${esc(r.name)}"></td><td class="small">${esc(r.note || '')}${(() => { const fa = MTCForms.answers((D.events.find(x => x.id === r.eventId) || {}).form, r.answers); return fa ? `<details><summary class="soft">📝 Answers</summary>${fa}</details>` : ''; })()}</td><td>${badge(r.status)}</td><td>${MTCX.checkCell(r)}</td>
         <td><div class="row"><button class="btn grey sm" data-rm="${r.id}" title="Remove from event">REMOVE</button>${r.status !== 'approved' ? `<button class="btn green sm" data-st="approved" data-id="${r.id}">APPROVE</button>` : ''}${r.status !== 'rejected' ? `<button class="btn red sm" data-st="rejected" data-id="${r.id}">REJECT</button>` : ''}</div></td></tr>`).join('')}</tbody></table></div>`
       : '<p class="soft">No registrations here yet.</p>'}`;
   const evSel = regFilter !== 'all' ? regFilter : (D.events[0] || {}).id;
@@ -502,6 +506,11 @@ function regsTab() {
     if (!confirm(random ? 'Draw random teams for every confirmed player? Teams already drawn are mixed again.' : 'Give every confirmed player without a team a team? Players are added to teams that still have room, then to new teams.')) return;
     act(() => api('/api/admin/events/' + regFilter + '/draw-teams', {method: 'POST', body: {redraw: random}}), r => `Done: ${r.changed} player${r.changed === 1 ? '' : 's'} got a team, ${r.teams.list.length} teams in all. The Minecraft plugin picks this up within 15 seconds.${r.teams.noMc.length ? ` ${r.teams.noMc.length} player${r.teams.noMc.length === 1 ? ' has' : 's have'} no Minecraft name, so the plugin cannot find them in game: ${r.teams.noMc.slice(0, 5).join(', ')}${r.teams.noMc.length > 5 ? '…' : ''}` : ''}`); };
   if (regFilter !== 'all') MTCX.teamsAdmin($('#tmAdmin'), regFilter, () => reload());
+  if (regFilter !== 'all') { const ev = D.events.find(x => x.id === regFilter) || {};
+    MTCX.answersPanel($('#ansBox'), { key: 'ev:' + ev.id, title: 'ANSWERS & SHEET', fields: ev.form || [], file: (ev.title || 'event') + ' registrations',
+      rows: list.map(r => ({ ...r, name: r.mc || r.name || r.username })),
+      filters: [['all', 'Everyone', () => true], ['ok', 'Confirmed', r => r.status === 'approved'], ['wait', 'Waiting', r => r.status === 'pending']],
+      extra: [['Player', r => r.name], ['Minecraft', r => r.mc || ''], ['Discord', r => r.username || ''], ['Team', r => r.team || ''], ['Status', r => r.status], ['Registered', r => (iso => iso ? new Date(iso).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) : '')(r.createdAt)], ['Note', r => r.note || '']] }); }
   if ($('#wlBtn')) { const ev = D.events.find(x => x.id === regFilter) || {}; $('#wlBtn').onclick = () => MTCX.whitelist($('#wlBox'), {...ev, teams: list.map(r => r.team)}); }
   if ($('#ciAll')) $('#ciAll').onclick = () => act(() => api('/api/admin/events/' + regFilter + '/checkin-all', {method: 'POST', body: {attended: true}}), r => `Checked in ${r.changed} player${r.changed === 1 ? '' : 's'}.`);
   if ($('#okAll')) $('#okAll').onclick = () => act(async () => { for (const r of pend) await api('/api/admin/registrations/' + r.id, {method: 'PUT', body: {status: 'approved'}}); }, 'All approved.');

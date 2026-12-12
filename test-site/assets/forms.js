@@ -98,5 +98,55 @@
   /* admin: answers as label/value rows */
   const answers = (fields, a) => (fields || []).filter(f => a && a[f.id] !== undefined && String(a[f.id]).length).map(f =>
     `<div class="small"><span class="soft">${esc(f.label)}:</span> <b>${esc(Array.isArray(a[f.id]) ? a[f.id].join(', ') : a[f.id])}</b></div>`).join('');
-  window.MTCForms = { builder, render, read, answers, TYPES };
+
+  /* admin: the answers of everyone, like Google Forms "Responses": a bar with % for every choice, who picked it,
+     number stats, the text answers; rows = [{ name, status, answers }] */
+  const COLORS = ['#f7931e', '#4c9a2a', '#3a78b8', '#a63aa6', '#c2a12b', '#2aa198', '#d0503c', '#7a8a99'];
+  function summary(fields, rows) {
+    sumCss();
+    const qs = (fields || []);
+    if (!qs.length) return '<p class="soft small">This form has no questions.</p>';
+    if (!rows.length) return '<p class="soft small">No answers yet.</p>';
+    return qs.map(f => {
+      const got = rows.filter(r => { const v = r.answers && r.answers[f.id]; return Array.isArray(v) ? v.length : v !== undefined && String(v).length; });
+      const head = `<div class="fs-q"><b>${esc(f.label)}</b><span class="soft small">${got.length} of ${rows.length} answered${f.type === 'checkbox' ? ' · people could pick more than one' : ''}</span>`;
+      if (['select', 'radio', 'yesno', 'checkbox'].includes(f.type)) {
+        const opts = f.type === 'yesno' ? ['Yes', 'No'] : (f.options || []).slice();
+        const who = {}; opts.forEach(o => { who[o] = []; });
+        for (const r of got) { const v = r.answers[f.id]; for (const o of (Array.isArray(v) ? v : [v])) { if (!who[o]) { who[o] = []; opts.push(o); } who[o].push(r.name); } }
+        const top = Math.max(...opts.map(o => who[o].length));
+        return head + opts.map((o, i) => { const n = who[o].length, pc = got.length ? Math.round(n * 100 / got.length) : 0;
+          return `<details class="fs-row${n === top && n ? ' fs-top' : ''}"><summary><span class="fs-lab">${esc(o)}</span><span class="fs-bar"><i style="width:${pc}%;background:${COLORS[i % COLORS.length]}"></i></span><span class="fs-pc">${pc}%</span><span class="fs-n">${n}</span></summary>
+            <p class="small soft" style="margin:4px 0 6px">${n ? who[o].map(esc).join(', ') : 'Nobody'}</p></details>`; }).join('') + '</div>';
+      }
+      if (f.type === 'number') {
+        const nums = got.map(r => +r.answers[f.id]).filter(x => isFinite(x)).sort((a, b) => a - b);
+        const avg = nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) / nums.length * 10) / 10 : 0, mid = nums.length ? nums[Math.floor(nums.length / 2)] : 0;
+        return head + (nums.length ? `<div class="fs-stats"><span>Average <b>${avg}</b></span><span>Middle <b>${mid}</b></span><span>Lowest <b>${nums[0]}</b></span><span>Highest <b>${nums[nums.length - 1]}</b></span></div>` : '') + '</div>';
+      }
+      return head + `<details class="fs-text"${got.length <= 5 ? ' open' : ''}><summary class="small">Show the ${got.length} answers</summary>${got.map(r => `<p class="small"><span class="soft">${esc(r.name)}:</span> ${esc(r.answers[f.id])}</p>`).join('')}</details></div>`;
+    }).join('');
+  }
+  let sumDone = false;
+  function sumCss() {
+    if (sumDone) return; sumDone = true;
+    document.head.insertAdjacentHTML('beforeend', `<style>
+      .fs-q{background:#0d0804;border:3px solid #000;padding:12px 14px;margin-top:10px}.fs-q>b{display:block;margin-bottom:2px}
+      .fs-row{margin-top:6px}.fs-row>summary{display:grid;grid-template-columns:minmax(90px,1.2fr) 3fr 48px 34px;gap:10px;align-items:center;cursor:pointer;list-style:none}.fs-row>summary::-webkit-details-marker{display:none}
+      .fs-lab{overflow-wrap:anywhere;font-size:14px}.fs-bar{height:18px;background:#1f150c;border:2px solid #000;display:block}.fs-bar i{display:block;height:100%}
+      .fs-pc{font:12px var(--display);text-align:right}.fs-n{font-size:13px;color:var(--soft);text-align:right}.fs-top .fs-lab{font-weight:700}
+      .fs-stats{display:flex;flex-wrap:wrap;gap:14px;margin-top:6px}.fs-stats span{background:#1f150c;padding:4px 10px;border:1px solid #3a2a1a}
+      .fs-text p{margin:4px 0}
+      @media(max-width:560px){.fs-row>summary{grid-template-columns:1fr 44px 30px}.fs-bar{grid-column:1/-1;order:5}}
+    </style>`);
+  }
+  /* admin: download everyone's answers as a sheet (opens in Excel / Google Sheets) */
+  function sheet(filename, fields, rows, extra = []) {
+    const cell = v => { const s = Array.isArray(v) ? v.join(', ') : v == null ? '' : String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+    const head = extra.map(x => x[0]).concat((fields || []).map(f => f.label));
+    const lines = [head.map(cell).join(',')].concat(rows.map(r => extra.map(x => cell(x[1](r))).concat((fields || []).map(f => cell(r.answers && r.answers[f.id]))).join(',')));
+    const blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = filename.replace(/[^\w .-]+/g, '_') + '.csv'; document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+  }
+  window.MTCForms = { builder, render, read, answers, summary, sheet, TYPES };
 })();
