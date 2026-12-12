@@ -340,7 +340,7 @@ function eventForm(e) {
         <div class="row" style="align-items:center;gap:8px;margin-top:6px">In-game tag for players without a team: <input type="text" id="f_teamSoloLabel" maxlength="16" value="${esc(v.teamSoloLabel || '')}" placeholder="No Team" style="max-width:160px"></div>
       </div></div>
       <div class="full"><div class="card" style="background:#0d0804;margin:0;padding:12px 14px">
-        <b>🛡️ Auto-whitelist</b> <span class="soft small">(the MTC plugin lets only these players into the Minecraft server, Java and Bedrock, no /whitelist or /fwhitelist needed; staff can always join)</span>
+        <b>🔒 Auto-whitelist</b> <span class="soft small">(the MTC plugin lets only these players into the Minecraft server, Java and Bedrock, no /whitelist or /fwhitelist needed; staff can always join)</span>
         <select id="f_autoWl" style="max-width:420px;margin-top:6px">${[['', 'Off: anyone can join (when the server is open)'], ['approved', 'On: confirmed players only'], ['all', 'On: everyone registered (also waiting for review)']].map(([k, l]) => `<option value="${k}"${(v.autoWhitelist || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
         <label for="f_wlExtra" style="margin-top:8px">Also allow <span class="soft">(one Minecraft name per line, e.g. helpers or guests; Bedrock names can start with a dot)</span></label>
         <textarea id="f_wlExtra" rows="2" style="min-height:52px">${esc((v.wlExtra || []).join('\n'))}</textarea>

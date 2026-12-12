@@ -106,6 +106,7 @@ module.exports = function install(x) {
       else if (live.perf.tps >= 18) { if (lagAlerted) alertStaff('system', { title: '✅ The server is smooth again', text: `TPS ${live.perf.tps.toFixed(1)}.`, color: GREEN, tab: 'live', noPing: true }); lagSince = 0; lagAlerted = false; }
     }
     if (b.updateReady) live.updateReady = clean(b.updateReady).slice(0, 20);
+    if (live.perf && live.updateReady && live.perf.v === live.updateReady) live.updateReady = '';   // the server runs it now
     if (Array.isArray(b.console)) { for (const l of b.console.slice(-300)) live.console.push(String(l).replace(/\u001b\[[0-9;]*m/g, '').slice(0, 500)); if (live.console.length > 400) live.console.splice(0, live.console.length - 400); }
     for (const a of Array.isArray(b.acks) ? b.acks.slice(0, 50) : []) { const i = queue.findIndex(q => q.id === a.id); if (i >= 0) { const [q] = queue.splice(i, 1); note(q, !!a.ok, a.msg); } }
     for (const ev of Array.isArray(b.events) ? b.events.slice(0, 100) : []) {

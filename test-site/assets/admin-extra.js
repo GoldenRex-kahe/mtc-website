@@ -538,7 +538,7 @@
       ${seen ? `<p class="small">Last check-in: <b>${ago < 90 ? ago + ' seconds ago' : esc(fmt(seen.at))}</b> · ${seen.players}/${seen.max} players${seen.mc ? ' · ' + esc(seen.mc) : ''}${seen.slug ? ' · event <code>' + esc(seen.slug) + '</code>' : ''}</p>` : ''}
       ${seen && seen.backup && seen.backup.mode ? (() => { const b = seen.backup, sz = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : (n / 1048576).toFixed(1) + ' MB';
         return `<p class="small">Google Drive backups: ${b.mode === 'off' ? '<b>off</b> <span class="soft">(backup.enabled in the plugin config)</span>' : b.mode === 'unlinked' ? '<b>not linked</b> <span class="soft">(sign in to Google in Admin → Backups)</span>' : '<b>on</b>'}${b.busy ? ' · <b>backing up now…</b>' : ''}${b.okAt ? ` · last good backup <b>${esc(fmt(new Date(b.okAt).toISOString()))}</b> (${sz(b.size)})` : ''}${b.error ? ` · <span class="err">last try failed: ${esc(b.error)}</span>` : ''}</p>`; })() : ''}
-      ${d.whitelist ? `<div class="card" style="background:#0d0804;margin:12px 0"><div class="row" style="align-items:center"><b style="flex:1">🛡️ AUTO-WHITELIST · ${esc(d.whitelist.title)}</b><span class="badge ${d.whitelist.on ? 'live' : 'withdrawn'}">${d.whitelist.on ? 'ON · ' + d.whitelist.count + ' PLAYERS' : 'OFF'}</span></div>
+      ${d.whitelist ? `<div class="card" style="background:#0d0804;margin:12px 0"><div class="row" style="align-items:center"><b style="flex:1">🔒 AUTO-WHITELIST · ${esc(d.whitelist.title)}</b><span class="badge ${d.whitelist.on ? 'live' : 'withdrawn'}">${d.whitelist.on ? 'ON · ' + d.whitelist.count + ' PLAYERS' : 'OFF'}</span></div>
         <p class="soft small" style="margin:6px 0">Only players registered for this event can join (Java and Bedrock, matched by their Minecraft name), plus staff. Players taken off the list are kicked.</p>
         <div class="row" style="gap:6px">${[['', 'OFF'], ['approved', 'CONFIRMED ONLY'], ['all', 'EVERYONE REGISTERED']].map(([k, l]) => `<button class="btn sm ${d.whitelist.mode === k ? '' : 'grey'}" data-wlm="${k}">${l}</button>`).join('')}</div>
         ${d.denied && d.denied.length ? `<p class="small" style="margin:12px 0 4px"><b>Tried to join but not on the list</b> <span class="soft">(a Bedrock player whose name is different on the website shows up here: press ALLOW)</span></p>
@@ -724,6 +724,7 @@
 
   function wbCss() {
     if (!document.getElementById('wb-css')) document.head.insertAdjacentHTML('beforeend', `<style id="wb-css">
+      .lv-root{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}.lv-root>*{grid-column:1/-1;min-width:0}.lv-root>.lv-half{grid-column:auto}@media(max-width:1050px){.lv-root>.lv-half{grid-column:1/-1}}
       .wb-step{display:grid;grid-template-columns:30px minmax(0,1fr);gap:12px;padding:12px 14px;background:#0d0804;border:3px solid #000;margin-top:10px}
       .wb-step>b{display:grid;place-items:center;width:30px;height:30px;background:var(--accent,#f7931e);color:#000;font:12px var(--display);border:2px solid #000}
       .wb-step.ok>b{background:#3c8527;color:#fff}.wb-step h4{margin:4px 0 6px;font:11px/1.6 var(--display)}
@@ -769,12 +770,12 @@
       <div class="row" style="align-items:center;margin-top:6px">Keep the newest <input type="number" id="wb_keep" min="1" max="100" value="${t.keep || 10}" style="width:80px" aria-label="Backups to keep"> backups <span class="soft small">(older ones are deleted)</span></div>
       <div class="row" style="margin-top:8px"><button class="btn sm" id="wb_savesched">SAVE SCHEDULE</button>${set ? '' : '<span class="soft small">Not saved yet: the plugin uses its config.yml until you save.</span>'}</div>`;
     const fileCard = f => `<div class="wb-item"><div><b style="overflow-wrap:anywhere">${esc(f.name.replace(/\.zip$/i, ''))}</b>
-        <div class="chips"><span>${f.kind === 'server' ? '📁 Whole server' : '🌍 Worlds only'}</span>${f.event ? `<span>🎮 ${esc(f.event)}${+f.day ? ' · Day ' + esc(f.day) : ''}</span>` : ''}${f.reason ? `<span>${/close/.test(f.reason) ? '🌙' : /^by /.test(f.reason) ? '👤' : '⏰'} ${esc(f.reason)}</span>` : ''}<span>${esc(fmt(f.at))}</span><span>${sz(f.size)}</span>${f.worlds ? `<span>🌍 ${esc(f.worlds)}</span>` : ''}</div></div>
+        <div class="chips"><span>${f.kind === 'server' ? '📁 Whole server' : '🌍 Worlds only'}</span>${f.event ? `<span>🎮 ${esc(f.event)}${+f.day ? ' · Day ' + esc(f.day) : ''}</span>` : ''}${f.reason ? `<span>${/close/.test(f.reason) ? '⏰' : /^by /.test(f.reason) ? '👤' : '⏰'} ${esc(f.reason)}</span>` : ''}<span>${esc(fmt(f.at))}</span><span>${sz(f.size)}</span>${f.worlds ? `<span>🌍 ${esc(f.worlds)}</span>` : ''}</div></div>
       <div class="acts"><button class="btn sm" data-wbr="${esc(f.id)}" data-n="${esc(f.name)}">RESTORE</button><a class="btn grey sm" href="/api/admin/drive/backups/${encodeURIComponent(f.id)}/download">DOWNLOAD</a>
         <a class="btn grey sm" href="https://drive.google.com/file/d/${encodeURIComponent(f.id)}/view" target="_blank" rel="noopener">DRIVE</a><button class="btn red sm" data-wbd="${esc(f.id)}" data-n="${esc(f.name)}">DELETE</button></div></div>`;
     const status = [
       ...(d.problems || []).map(p => `<p class="msg err">⚠️ <b>${esc(p.title)}</b> <span class="small">(since ${esc(fmt(p.at))})</span></p>`),
-      d.restoring ? `<p class="msg info">♻️ Restoring <b>${esc(d.restoring.name)}</b>: the server downloaded it and is restarting. <b>If the server stays off, press START in Pterodactyl.</b> The files are put back while it starts.${/whole server/i.test(d.restoring.msg || '') ? ' A whole-server restore stops the server once more right after (so plugins load the restored files): press START again if needed.' : ''}</p>` : '',
+      d.restoring ? `<p class="msg info">✅ Restoring <b>${esc(d.restoring.name)}</b>: the server downloaded it and is restarting. <b>If the server stays off, press START in Pterodactyl.</b> The files are put back while it starts.${/whole server/i.test(d.restoring.msg || '') ? ' A whole-server restore stops the server once more right after (so plugins load the restored files): press START again if needed.' : ''}</p>` : '',
       d.lastRestore ? `<p class="msg ${d.lastRestore.ok ? 'ok' : 'err'}">${d.lastRestore.ok ? '✅ Restored' : '❌ Restore failed for'} <b>${esc(d.lastRestore.name)}</b> (${esc(fmt(d.lastRestore.at))})${d.lastRestore.ok ? (d.lastRestore.server ? ': whole server, ' + d.lastRestore.files + ' files' : d.lastRestore.worlds ? ': ' + esc(d.lastRestore.worlds) : '') + '. What was there before is kept in <code>plugins/MTCServerControl/restore/previous</code>.' : ': ' + esc(d.lastRestore.error) + '. The old worlds were put back.'}</p>` : '',
       bk.busy ? `<p class="msg info">⏳ The server is busy: <b>${esc(bk.progress || 'working')}</b>…</p>` : '',
       ...d.pending.map(c => `<p class="msg info">⌛ ${c.type === 'restore' ? 'Restore of <b>' + esc(c.name) + '</b>' : 'Backup now'} is waiting for the server to pick it up (${esc(fmt(c.at))}).</p>`),
@@ -834,20 +835,25 @@
       opts += `<option value="${c.id}"${c.id === d.channel ? ' selected' : ''}>${c.news ? '📢' : '#'} ${esc(c.name)}</option>`; }
     if (cat !== null) opts += '</optgroup>';
     const ck = (id, on, label) => `<label class="check"><input type="checkbox" id="${id}"${on ? ' checked' : ''}> ${label}</label>`;
-    box.innerHTML = `<div class="card ${d.enabled ? 'accent' : ''}" style="margin-top:22px"><div class="row"><h2 style="margin:0;flex:1">DISCORD CHAT</h2><span class="badge ${d.enabled ? 'live' : 'withdrawn'}">${d.enabled ? 'ON' : 'OFF'}</span></div>
-      <p class="soft small">Like DiscordSRV: the Minecraft chat shows up in a Discord channel (as each player, with their head), and messages in that channel show up in the game. Needs plugin 1.4.0.</p>
-      ${d.webhookError ? `<p class="msg info small">${esc(d.webhookError)}</p>` : ''}
+    wbCss();
+    box.innerHTML = `${d.webhookError ? `<p class="msg info small">${esc(d.webhookError)}</p>` : ''}
       ${d.noContent ? '<p class="msg err small">Discord does not give the bot the text of messages, so Discord → Minecraft cannot work. In the <a href="https://discord.com/developers/applications" target="_blank" rel="noopener">Discord Developer Portal</a> → your bot → <b>Bot</b>, turn on <b>Message Content Intent</b>, then restart the website.</p>' : ''}
-      ${ck('br_on', d.enabled, '<b>Turn the chat bridge on</b>')}
-      <label for="br_ch">Channel</label><select id="br_ch">${opts}</select>
-      ${ck('br_tomc', d.toMc, 'Discord messages in that channel go to the Minecraft chat')}
-      ${ck('br_jl', d.joinLeave, 'Players joining and leaving')}
-      ${ck('br_dt', d.deaths, 'Deaths and advancements')}
-      ${ck('br_ss', d.startStop, 'Server online / stopped / went offline')}
-      <label for="br_dl" style="margin-top:12px">☠ Death log channel <span class="soft">(separate, for staff: coordinates, killer, weapon, items lost, teleport command; works even with the chat bridge off)</span></label>
-      <select id="br_dl">${opts.replace('Pick a channel', 'Off').replace(/ selected/g, '').replace(`value="${d.deathChannel}"`, `value="${d.deathChannel}" selected`)}</select>
-      <div class="row" style="margin-top:10px"><button class="btn sm" id="br_save">SAVE</button><button class="btn grey sm" id="br_test"${d.channel ? '' : ' disabled'}>SEND A TEST</button>
-        ${d.channel ? `<span class="soft small">${d.webhook ? '✓ Posts as each player (webhook)' : 'Posts as the bot'}</span>` : ''}</div></div>`;
+      <div class="lv-root" style="margin-top:4px">
+      <div class="card lv-half ${d.enabled ? 'accent' : ''}"><div class="row"><h2 style="margin:0;flex:1">CHAT BRIDGE</h2><span class="badge ${d.enabled ? 'live' : 'withdrawn'}">${d.enabled ? 'ON' : 'OFF'}</span></div>
+        <p class="soft small">Like DiscordSRV: Minecraft chat shows up in a Discord channel (as each player, with their head), and messages there show up in the game.</p>
+        ${ck('br_on', d.enabled, '<b>Turn the chat bridge on</b>')}
+        <label for="br_ch">Channel</label><select id="br_ch">${opts}</select>
+        <p class="small" style="margin:14px 0 2px"><b>Also post</b></p>
+        ${ck('br_tomc', d.toMc, 'Discord messages go to the Minecraft chat')}
+        ${ck('br_jl', d.joinLeave, 'Players joining and leaving')}
+        ${ck('br_dt', d.deaths, 'Deaths and advancements (short line)')}
+        ${ck('br_ss', d.startStop, 'Server online / stopped / went offline')}
+        ${d.channel ? `<p class="soft small" style="margin:10px 0 0">${d.webhook ? '✓ Posts as each player (webhook)' : 'Posts as the bot (give it Manage Webhooks to post as each player)'}</p>` : ''}</div>
+      <div class="card lv-half"><h2>☠ DEATH LOG <span class="soft small" style="font-family:inherit">staff only</span></h2>
+        <p class="soft small">Every death in full for the staff: coordinates, dimension, killer and weapon, items dropped, XP, a teleport command and a Give items back button. Works even with the chat bridge off. Use a private staff channel.</p>
+        <label for="br_dl">Channel</label><select id="br_dl">${opts.replace('Pick a channel', 'Off').replace(/ selected/g, '').replace(`value="${d.deathChannel}"`, `value="${d.deathChannel}" selected`)}</select></div>
+      </div>
+      <div class="row" style="margin-top:4px"><button class="btn" id="br_save">SAVE</button><button class="btn grey" id="br_test"${d.channel ? '' : ' disabled'}>SEND A TEST TO THE CHAT CHANNEL</button><span class="soft small">Needs plugin 1.4.0 or newer.</span></div>`;
     const q = s => box.querySelector(s);
     q('#br_save').onclick = () => api('/api/admin/bridge', { method: 'PUT', body: { enabled: q('#br_on').checked, channel: q('#br_ch').value, toMc: q('#br_tomc').checked, joinLeave: q('#br_jl').checked, deaths: q('#br_dt').checked, startStop: q('#br_ss').checked, deathChannel: q('#br_dl').value } })
       .then(r => { toast(r.enabled ? 'Saved. The server picks it up within 15 seconds.' : 'Saved (off).'); chatBridge(box); }).catch(x => toast(x.message, true));
@@ -861,7 +867,7 @@
     let d; try { d = await api('/api/admin/inventories?q=' + encodeURIComponent(qv)); } catch (x) { box.innerHTML = `<div class="card" style="margin-top:22px"><h2>PLAYER INVENTORIES</h2><p class="msg err">${esc(x.message)}</p></div>`; return; }
     const tag = r => r === 'death' ? '<span class="badge rejected">☠ DEATH</span>' : r === 'quit' ? '<span class="badge">LEFT</span>' : r === 'before-restore' ? '<span class="badge pending">BEFORE RESTORE</span>' : '<span class="badge withdrawn">AUTO</span>';
     const snap = (p, s) => `<div class="wb-item"><div><div class="row" style="gap:8px;align-items:center">${tag(s.reason)}<b>${esc(fmt(s.at))}</b><span class="soft small">${s.items} items · level ${s.xp}</span></div>
-        ${s.msg ? `<p class="small" style="margin:6px 0 0">☠ ${esc(s.msg)}</p>` : ''}<p class="soft small" style="margin:4px 0 0">${esc(s.summary || 'Empty')}</p>${s.loc ? `<p class="soft small" style="margin:2px 0 0">📍 ${esc(s.loc)}</p>` : ''}</div>
+        ${s.msg ? `<p class="small" style="margin:6px 0 0">☠ ${esc(s.msg)}</p>` : ''}<p class="soft small" style="margin:4px 0 0">${esc(s.summary || 'Empty')}</p>${s.loc ? `<p class="soft small" style="margin:2px 0 0">🌍 ${esc(s.loc)}</p>` : ''}</div>
       <div class="acts"><button class="btn sm" data-inv="${esc(p.uuid)}" data-id="${esc(s.id)}" data-n="${esc(p.name)}" data-w="${esc(fmt(s.at))}">GIVE BACK</button></div></div>`;
     box.innerHTML = `<div class="card" style="margin-top:22px"><h2>PLAYER INVENTORIES</h2>
       <p class="soft small">The plugin saves each player's inventory when they die (before the items drop), when they leave, and every few minutes while they play. If someone loses their things because of lag, a bug or an admin mistake, give a snapshot back. What they have at that moment is saved first as "before restore". Offline players get it when they join.</p>
@@ -949,9 +955,14 @@
       .lv-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}@media(min-width:1180px){.lv-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}@media(max-width:520px){.lv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
       .lv-rules{display:grid;grid-template-columns:minmax(130px,200px) 1fr;gap:10px 14px;align-items:center}.lv-seg{display:flex;flex-wrap:wrap;gap:6px}
       .lv-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.lv-form label{margin:0;font-size:13px}.lv-form input,.lv-form select{margin-top:4px;width:100%}@media(max-width:700px){.lv-form{grid-template-columns:1fr 1fr}.lv-form label[style]{grid-column:1/-1!important}}
-      .lv-when{border-color:var(--accent,#f7931e)}.lv-stat{background:#0d0804;border:3px solid #000;padding:10px 12px}.lv-stat b{display:block;font:16px/1.4 var(--display);white-space:nowrap}.lv-stat b small{font-size:10px;color:var(--soft)}.lv-stat span{font-size:12px;color:var(--soft)}
+      .lv-when{border-color:var(--accent,#f7931e)}
+      .lv-root{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:18px}.lv-root>*{grid-column:1/-1;min-width:0}.lv-root>.lv-half{grid-column:auto}@media(max-width:1050px){.lv-root>.lv-half{grid-column:1/-1}}
+      .lv-half .lv-form{grid-template-columns:repeat(2,minmax(0,1fr))}.lv-half .lv-form label[style]{grid-column:1/-1!important}
+      .lv-charts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}@media(max-width:900px){.lv-charts{grid-template-columns:1fr}}
+      .lv-chart{background:#0d0804;border:3px solid #000;padding:8px 10px}.lv-ch{display:flex;justify-content:space-between;gap:8px;align-items:baseline;flex-wrap:wrap}
+      .lv-svg{display:block;width:100%;height:90px;margin:6px 0 2px}.lv-empty{height:90px;display:grid;place-items:center;text-align:center}.lv-stat{background:#0d0804;border:3px solid #000;padding:10px 12px}.lv-stat b{display:block;font:16px/1.4 var(--display);white-space:nowrap}.lv-stat b small{font-size:10px;color:var(--soft)}.lv-stat span{font-size:12px;color:var(--soft)}
       .lv-btns{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.lv-pl{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #2a1d12}
-      .lv-pl img{width:40px;height:40px;border:2px solid #000;image-rendering:pixelated}.lv-pl .acts{display:flex;gap:6px;align-items:center;justify-content:flex-end}.lv-pl .acts select{max-width:170px;padding:6px 8px}.lv-pl .acts .btn{padding:6px 10px;font-size:9px}
+      .lv-pl img{width:40px;height:40px;border:2px solid #000;image-rendering:pixelated}.lv-pl .acts{display:flex;gap:6px;align-items:center;justify-content:flex-end}.lv-pl .acts select{max-width:170px;padding:6px 8px}.lv-pl .acts .btn{padding:6px 10px;font-size:9px;white-space:nowrap;flex:none}
       .lv-con{background:#000;border:2px solid #333;height:320px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace;padding:8px;white-space:pre-wrap;color:#cfc}
       .lv-tag{font-size:11px;padding:1px 6px;border:1px solid #3a2a1a;background:#1f150c;margin-left:4px;white-space:nowrap}.lv-tag.ice{color:#8fd3ff;border-color:#2c5a73}.lv-tag.mute{color:#ffb14a}.lv-tag.rec{color:#ff6b5a;border-color:#7a2a22}.lv-tag.off{color:var(--soft)}
       @media(max-width:640px){.lv-pl{grid-template-columns:40px minmax(0,1fr)}.lv-pl .acts{grid-column:1/-1;justify-content:flex-start}.lv-stat b{white-space:normal}.lv-stat b small{display:block}}
@@ -959,13 +970,13 @@
     </style>`);
     const tl = iso => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
     box.innerHTML = `<div class="card accent"><div class="row"><h2 style="margin:0;flex:1">LIVE SERVER</h2><span class="badge" id="lv_badge">…</span></div>
-        <p class="soft small" id="lv_ver"></p><div class="lv-grid" id="lv_health"></div><div id="lv_chart" style="margin-top:10px"></div></div>
+        <p class="soft small" id="lv_ver"></p><div class="lv-grid" id="lv_health"></div><div id="lv_chart" class="lv-charts"></div></div>
       <div class="card"><div class="row"><h2 style="margin:0;flex:1">PLAYERS ONLINE</h2><span class="soft small" id="lv_count"></span></div><div id="lv_players"></div>
         <div class="lv-btns" style="margin-top:10px"><button class="btn grey sm" data-all="tpspawn">ALL TO SPAWN</button><button class="btn grey sm" data-all="heal">HEAL ALL</button><button class="btn grey sm" data-all="gm:SURVIVAL">ALL SURVIVAL</button><button class="btn grey sm" data-all="unfreezeall">UNFREEZE ALL</button></div></div>
       <div class="card lv-when"><div class="row" style="align-items:center;gap:14px"><h2 style="margin:0">WHEN</h2>
           <label class="check" style="margin:0"><input type="radio" name="lv_when" value="now" checked> Right now</label>
           <label class="check" style="margin:0"><input type="radio" name="lv_when" value="at" id="lv_later"> At a time:</label>
-          <input type="datetime-local" id="lv_at" aria-label="When" style="max-width:240px"></div>
+          <input type="datetime-local" id="lv_at" aria-label="When" style="flex:1 1 420px;max-width:560px;min-width:280px"></div>
         <p class="soft small" style="margin:6px 0 0">Every button on this page (countdown, game rules, border, broadcasts...) happens right now, or at the time you pick here.</p>
         <div id="lv_sched" style="margin-top:8px"></div></div>
       <div class="card"><h2>EVENT CONTROLS</h2><p class="soft small" id="lv_ev"></p>
@@ -973,7 +984,7 @@
         <p class="soft small">Everyone (not staff) is frozen during the countdown, then GO!</p>
         <div class="lv-btns"><button class="btn sm" data-do="pause">PAUSE EVENT</button><button class="btn green sm" data-do="resume">RESUME</button><button class="btn grey sm" data-do="tpall">TELEPORT ALL TO "all" SPOT</button><button class="btn grey sm" data-do="tpteams">TELEPORT EACH TEAM TO ITS SPOT</button></div>
         <div id="lv_spots"></div></div>
-      <div class="card"><h2>GAME RULES</h2><div class="lv-rules">
+      <div class="card lv-half"><h2>GAME RULES</h2><div class="lv-rules">
           <b>PvP</b><div class="lv-seg"><button class="btn green sm" data-rule="pvp:true">ON</button><button class="btn grey sm" data-rule="pvp:false">OFF</button></div>
           <b>Keep inventory</b><div class="lv-seg"><button class="btn green sm" data-rule="keepInventory:true">ON</button><button class="btn grey sm" data-rule="keepInventory:false">OFF</button></div>
           <b>Day / night cycle</b><div class="lv-seg"><button class="btn green sm" data-rule="doDaylightCycle:true">ON</button><button class="btn grey sm" data-rule="doDaylightCycle:false">OFF</button></div>
@@ -982,7 +993,7 @@
           <b>Time</b><div class="lv-seg">${['day', 'noon', 'night', 'midnight'].map(t => `<button class="btn grey sm" data-time="${t}">${t.toUpperCase()}</button>`).join('')}</div>
           <b>Weather</b><div class="lv-seg">${['clear', 'rain', 'thunder'].map(t => `<button class="btn grey sm" data-weather="${t}">${t.toUpperCase()}</button>`).join('')}</div>
         </div></div>
-      <div class="card"><h2>WORLD BORDER</h2>
+      <div class="card lv-half"><h2>WORLD BORDER</h2>
         <div class="lv-form"><label>Size (blocks)<input type="number" id="lv_bs" value="1000" min="1"></label><label>Shrink over (minutes, 0 = now)<input type="number" id="lv_bt" value="0" min="0"></label>
           <label>Centre X <span class="soft">(optional)</span><input type="number" id="lv_bx"></label><label>Centre Z <span class="soft">(optional)</span><input type="number" id="lv_bz"></label></div>
         <button class="btn sm" data-do="border" style="margin-top:8px">SET BORDER</button>
@@ -1022,18 +1033,27 @@
       return api('/api/admin/live/action', { method: 'POST', body: { type, args, label, at: later ? new Date(q('#lv_at').value).toISOString() : undefined } })
         .then(r => { toast(r.scheduled ? 'Scheduled for ' + tl(r.scheduled.at) + '.' : 'Sent. The server does it in a moment.'); refresh(); }).catch(x => toast(x.message, true));
     };
-    const spark = (vals, max, color, label) => { if (vals.length < 2) return ''; const w = 600, h = 60, pts = vals.map((v, i) => `${(i / (vals.length - 1) * w).toFixed(1)},${(h - Math.min(1, v / max) * h).toFixed(1)}`).join(' ');
-      return `<div class="small soft">${label}</div><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:60px;background:#0d0804;border:2px solid #000"><polyline fill="none" stroke="${color}" stroke-width="2" points="${pts}"/></svg>`; };
+    // a small chart with its numbers (now / lowest / highest); an empty state until there are a few points
+    const chart = (vals, label, color, fmt, maxHint) => {
+      const nowV = vals.length ? vals[vals.length - 1] : null;
+      if (vals.length < 3) return `<div class="lv-chart"><div class="lv-ch"><b>${label}</b><span class="soft small">${nowV != null ? 'now ' + fmt(nowV) : ''}</span></div><div class="lv-empty soft small">Collecting data… a point every 30 seconds</div></div>`;
+      const lo = Math.min(...vals), hi = Math.max(...vals), top = Math.max(hi, maxHint || 0, lo + 1), bot = Math.max(0, Math.min(lo, top - 1) - (top - lo) * 0.15);
+      const w = 600, h = 90, pad = 8, y = v => (h - pad - (v - bot) / (top - bot || 1) * (h - pad * 2)).toFixed(1), x = i2 => (i2 / (vals.length - 1) * w).toFixed(1);
+      const line = vals.map((v, i2) => `${x(i2)},${y(v)}`).join(' ');
+      return `<div class="lv-chart"><div class="lv-ch"><b>${label}</b><span class="soft small">now <b style="color:${color}">${fmt(nowV)}</b> · lowest ${fmt(lo)} · highest ${fmt(hi)}</span></div>
+        <svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" class="lv-svg"><line x1="0" x2="${w}" y1="${y(top)}" y2="${y(top)}" stroke="#2a1d12" stroke-dasharray="4 4"/><polygon fill="${color}" fill-opacity=".12" points="0,${h} ${line} ${w},${h}"/><polyline fill="none" stroke="${color}" stroke-width="2.5" vector-effect="non-scaling-stroke" points="${line}"/></svg>
+        <div class="lv-ch soft small"><span>${vals.length > 2 ? Math.round(vals.length / 2) + ' min ago' : ''}</span><span>now</span></div></div>`;
+    };
     async function refresh() {
       if (!document.body.contains(box)) return;
       try { d = await api('/api/admin/live' + (view === 'console' ? '?console=1' : '')); } catch (x) { q('#lv_badge').textContent = 'ERROR'; return; }
       q('#lv_badge').className = 'badge ' + (d.connected ? 'live' : 'withdrawn'); q('#lv_badge').textContent = d.connected ? 'CONNECTED' : 'OFFLINE';
       const mini = q('#lv_mini'); if (mini) mini.innerHTML = d.connected ? `<span style="color:#7fdc6c">●</span> Server connected · ${d.players.length} online${d.perf && d.perf.tps ? ' · TPS ' + d.perf.tps : ''}` : '<span class="err">● The Minecraft server is offline or needs plugin 1.6.0</span>';
-      q('#lv_ver').innerHTML = `Plugin <b>${esc(d.plugin.version || '?')}</b> on the server · newest <b>${esc(d.plugin.site)}</b>${d.plugin.updateReady ? ` · <span style="color:#9fe39f">${esc(d.plugin.updateReady)} downloaded, used after the next restart</span>` : d.plugin.version && d.plugin.version !== d.plugin.site ? ' · the server downloads the update by itself (plugin 1.6.0+)' : ''}${d.connected ? '' : ' · <span class="err">the server is offline or has an older plugin (needs 1.6.0)</span>'}`;
+      q('#lv_ver').innerHTML = `Plugin <b>${esc(d.plugin.version || '?')}</b> on the server · newest <b>${esc(d.plugin.site)}</b>${d.plugin.updateReady && d.plugin.updateReady !== d.plugin.version ? ` · <span style="color:#9fe39f">${esc(d.plugin.updateReady)} downloaded, used after the next restart</span>` : d.plugin.version && d.plugin.version !== d.plugin.site ? ' · the server downloads the update by itself (plugin 1.6.0+)' : ''}${d.connected ? '' : ' · <span class="err">the server is offline or has an older plugin (needs 1.6.0)</span>'}`;
       const p = d.perf || {}, tpsC = !p.tps ? '' : p.tps >= 18 ? '#9fe39f' : p.tps >= 15 ? '#ffd27a' : '#ff9a8a';
       q('#lv_health').innerHTML = d.perf ? `<div class="lv-stat"><b style="color:${tpsC}">${p.tps || '?'}</b><span>TPS (20 is perfect)</span></div><div class="lv-stat"><b>${p.mspt || '?'}</b><span>ms per tick</span></div>
-        <div class="lv-stat"><b>${(p.ram / 1024).toFixed(1)}<small> / ${(p.ramMax / 1024).toFixed(1)} GB</small></b><span>memory</span></div><div class="lv-stat"><b>${d.players.length}</b><span>players</span></div><div class="lv-stat"><b>${p.ents}</b><span>entities</span></div><div class="lv-stat"><b>${p.chunks}</b><span>loaded chunks</span></div>` : '<p class="soft">No data yet.</p>';
-      q('#lv_chart').innerHTML = spark(d.history.map(h => h.tps), 20, '#9fe39f', 'TPS, last hours') + spark(d.history.map(h => h.online), Math.max(5, ...d.history.map(h => h.online)), '#f7931e', 'Players');
+        <div class="lv-stat"><b>${(p.ram / 1024).toFixed(1)} GB</b><span>memory of ${(p.ramMax / 1024).toFixed(1)} GB</span></div><div class="lv-stat"><b>${d.players.length}</b><span>players</span></div><div class="lv-stat"><b>${p.ents}</b><span>entities</span></div><div class="lv-stat"><b>${p.chunks}</b><span>loaded chunks</span></div>` : '<p class="soft">No data yet.</p>';
+      q('#lv_chart').innerHTML = chart(d.history.map(h => h.tps), 'TPS', '#9fe39f', v => (+v).toFixed(1), 20) + chart(d.history.map(h => h.online), 'Players online', '#f7931e', v => String(v), 5) + chart(d.history.map(h => h.ramMax ? h.ram / 1024 : 0), 'Memory', '#8fd3ff', v => (+v).toFixed(1) + ' GB', 0);
       q('#lv_count').textContent = d.players.length + ' online';
       const plHtml = d.players.length ? d.players.map(pl => `<div class="lv-pl"><img src="/api/head/${encodeURIComponent(pl.n)}.png?u=${encodeURIComponent(pl.u)}" alt="">
           <div><b>${esc(pl.n)}</b><span class="lv-tag">${pl.be ? 'Bedrock' : 'Java'}</span>${pl.team ? `<span class="lv-tag">${esc(pl.team)}</span>` : ''}${pl.staff ? '<span class="lv-tag">staff</span>' : ''}${pl.registered ? '' : '<span class="lv-tag off" title="Not registered for the live event">not registered</span>'}${pl.frozen ? '<span class="lv-tag ice">FROZEN</span>' : ''}${pl.muted ? '<span class="lv-tag mute">MUTED</span>' : ''}${pl.rec ? '<span class="lv-tag rec">● REC</span>' : ''}
@@ -1088,6 +1108,7 @@
     q('#lv_cmd').onkeydown = e => { if (e.key === 'Enter') q('#lv_run').click(); };
     q('#lv_at').addEventListener('change', () => { if (q('#lv_at').value) q('#lv_later').checked = true; });
     // each sub-tab shows its own cards: health + players / event + world / moderation / restarts + console; RECENT on all
+    box.classList.add('lv-root');
     const VIEW = ['overview', 'overview', 'event', 'event', 'event', 'event', 'moderation', 'console', 'console', '*'];
     [...box.children].forEach((c, i) => { c.hidden = !(VIEW[i] === '*' || VIEW[i] === view); });
     q('#lv_cbox').open = view === 'console';
