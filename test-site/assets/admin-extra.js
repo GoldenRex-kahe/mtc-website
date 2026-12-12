@@ -990,13 +990,25 @@
         <div class="lv-form"><label>Where<select id="lv_bk"><option value="chat">Chat</option><option value="title">Big title</option><option value="actionbar">Action bar</option></select></label>
           <label style="grid-column:span 2">Message <span class="soft">(&amp;c &amp;e &amp;l colours work)</span><input type="text" id="lv_btx" maxlength="200"></label><label>Small line <span class="soft">(titles)</span><input type="text" id="lv_bsub" maxlength="100"></label></div>
         <button class="btn sm" data-do="broadcast" style="margin-top:8px">SEND</button></div>
-      <div class="card"><h2>BANS, MUTES & REPORTS</h2><div id="lv_reports"></div>
-        <h3 style="margin-top:18px">BAN OR MUTE SOMEONE</h3>
-        <div class="lv-form"><label>Minecraft name<input type="text" id="lv_pn" maxlength="20" placeholder=".Bedrock_Name works too"></label><label>Minutes <span class="soft">(0 = for ever)</span><input type="number" id="lv_pm" min="0" value="0"></label>
-          <label style="grid-column:span 2">Reason <span class="soft">(they see it)</span><input type="text" id="lv_pr" maxlength="200"></label></div>
-        <div class="row" style="margin-top:8px"><button class="btn red sm" data-pun="ban">BAN</button><button class="btn grey sm" data-pun="mute">MUTE</button></div>
-        <h3 style="margin-top:18px">BANNED AND MUTED</h3>
-        <div id="lv_bans"></div></div>
+      <div class="lv-mod">
+      <div class="card accent"><h2>TAKE ACTION</h2>
+        <div class="lv-form"><label style="grid-column:span 2">Minecraft name<input type="text" id="md_name" list="md_names" maxlength="20" placeholder="Pick or type (Bedrock names start with a dot)" autocomplete="off"><datalist id="md_names"></datalist></label>
+          <label style="grid-column:span 2">What<div class="lv-seg" id="md_kind">${['warn', 'mute', 'kick', 'ban'].map(k => `<button type="button" class="btn sm ${k === 'warn' ? '' : 'grey'}" data-mk="${k}">${k.toUpperCase()}</button>`).join('')}</div></label></div>
+        <div id="md_durbox" hidden><p class="small" style="margin:12px 0 4px"><b>How long</b></p><div class="lv-seg"><button type="button" class="btn grey sm" data-md="15">15 MIN</button><button type="button" class="btn grey sm" data-md="60">1 HOUR</button><button type="button" class="btn grey sm" data-md="1440">1 DAY</button><button type="button" class="btn grey sm" data-md="10080">7 DAYS</button><button type="button" class="btn grey sm" data-md="43200">30 DAYS</button><button type="button" class="btn grey sm" data-md="0">FOR EVER</button><input type="number" id="md_min" min="0" placeholder="or minutes" style="width:130px"></div></div>
+        <p class="small" style="margin:12px 0 4px"><b>Why</b> <span class="soft">(the player sees it)</span></p><div class="lv-seg"><button type="button" class="btn grey sm" data-mw="Griefing">GRIEFING</button><button type="button" class="btn grey sm" data-mw="Cheating / x-ray">CHEATING / X-RAY</button><button type="button" class="btn grey sm" data-mw="Hacked client">HACKED CLIENT</button><button type="button" class="btn grey sm" data-mw="Toxic chat">TOXIC CHAT</button><button type="button" class="btn grey sm" data-mw="Spam">SPAM</button><button type="button" class="btn grey sm" data-mw="Stealing">STEALING</button><button type="button" class="btn grey sm" data-mw="Breaking event rules">BREAKING EVENT RULES</button></div>
+        <input type="text" id="md_reason" maxlength="200" placeholder="Reason" style="margin-top:6px">
+        <div id="md_banopts" hidden style="margin-top:8px"><label class="check" style="margin:0"><input type="checkbox" id="md_ip" checked> Also block their connection (IP), so alt accounts cannot join</label>
+          <label class="check" style="margin:0"><input type="checkbox" id="md_web"> Also block them on the website (no events, no uploads)</label></div>
+        <label class="check" style="margin:6px 0 0"><input type="checkbox" id="md_dm" checked> Tell them in a Discord DM (if their Minecraft name is on a website account)</label>
+        <div class="row" style="margin-top:12px;align-items:center"><button class="btn" id="md_go">WARN</button><span class="soft small" id="md_hint"></span></div></div>
+      <div class="card"><h2>REPORTS</h2><div id="md_reports"></div></div>
+      <div class="card"><h2>BANNED & MUTED NOW</h2><div id="md_active"></div></div>
+      <div class="card"><div class="row" style="align-items:center"><h2 style="margin:0;flex:1">HISTORY</h2><input type="search" id="md_q" placeholder="Search a name" style="max-width:220px"></div><div id="md_log" style="margin-top:8px"></div>
+        <h3 style="margin-top:18px">RULES</h3>
+        <div class="lv-form"><label>Warnings before a ban <span class="soft">(0 = off)</span><input type="number" id="md_wl" min="0" max="20"></label><label>That ban lasts <span class="soft">(minutes, 0 = for ever)</span><input type="number" id="md_wb" min="0"></label>
+          <label style="grid-column:span 2">How to appeal <span class="soft">(shown to banned players)</span><input type="text" id="md_ap" maxlength="200"></label></div>
+        <button class="btn grey sm" id="md_cfg" style="margin-top:8px">SAVE RULES</button></div>
+      </div>
       <div class="card"><h2>RESTARTS</h2><p class="soft small">The plugin warns players (10, 5, 2, 1 minutes, then a countdown), saves and stops the server at these times (India time). In <b>Pterodactyl → Schedules</b>, add a schedule with a <b>Power: Start</b> task 2 minutes after each time, so the server comes back.</p>
         <div class="row" style="gap:8px"><input type="text" id="lv_rs" placeholder="05:00, 17:00" style="max-width:220px"><button class="btn sm" id="lv_rsave">SAVE</button></div></div>
       <details class="card" id="lv_cbox"><summary><b>CONSOLE</b> <span class="soft small">(live, read-only; allowed commands below)</span></summary><div class="lv-con" id="lv_con"></div>
@@ -1023,18 +1035,17 @@
         <div class="lv-stat"><b>${(p.ram / 1024).toFixed(1)}<small> / ${(p.ramMax / 1024).toFixed(1)} GB</small></b><span>memory</span></div><div class="lv-stat"><b>${d.players.length}</b><span>players</span></div><div class="lv-stat"><b>${p.ents}</b><span>entities</span></div><div class="lv-stat"><b>${p.chunks}</b><span>loaded chunks</span></div>` : '<p class="soft">No data yet.</p>';
       q('#lv_chart').innerHTML = spark(d.history.map(h => h.tps), 20, '#9fe39f', 'TPS, last hours') + spark(d.history.map(h => h.online), Math.max(5, ...d.history.map(h => h.online)), '#f7931e', 'Players');
       q('#lv_count').textContent = d.players.length + ' online';
-      q('#lv_players').innerHTML = d.players.length ? d.players.map(pl => `<div class="lv-pl"><img src="/api/head/${encodeURIComponent(pl.n)}.png?u=${encodeURIComponent(pl.u)}" alt="">
+      const plHtml = d.players.length ? d.players.map(pl => `<div class="lv-pl"><img src="/api/head/${encodeURIComponent(pl.n)}.png?u=${encodeURIComponent(pl.u)}" alt="">
           <div><b>${esc(pl.n)}</b><span class="lv-tag">${pl.be ? 'Bedrock' : 'Java'}</span>${pl.team ? `<span class="lv-tag">${esc(pl.team)}</span>` : ''}${pl.staff ? '<span class="lv-tag">staff</span>' : ''}${pl.registered ? '' : '<span class="lv-tag off" title="Not registered for the live event">not registered</span>'}${pl.frozen ? '<span class="lv-tag ice">FROZEN</span>' : ''}${pl.muted ? '<span class="lv-tag mute">MUTED</span>' : ''}${pl.rec ? '<span class="lv-tag rec">● REC</span>' : ''}
             <div class="soft small">${esc(pl.w)} · ${pl.x} ${pl.y} ${pl.z} · health ${pl.hp} · food ${pl.food} · ${pl.ping} ms · ${esc(pl.gm.toLowerCase())}</div></div>
           <div class="acts"><button class="btn grey sm" data-pa="${pl.frozen ? 'unfreeze' : 'freeze'}" data-n="${esc(pl.n)}">${pl.frozen ? 'UNFREEZE' : 'FREEZE'}</button>
             <select data-pact data-n="${esc(pl.n)}" data-u="${esc(pl.u)}" aria-label="More for ${esc(pl.n)}"><option value="">More…</option><option value="msg">Send a message</option><option value="tpspawn">Send to spawn</option>
-              <option value="${pl.gm === 'SPECTATOR' ? 'survival' : 'spectator'}">${pl.gm === 'SPECTATOR' ? 'Back to survival' : 'Spectator mode'}</option><option value="kick">Kick</option><option value="${pl.muted ? 'unmute' : 'mute'}">${pl.muted ? 'Unmute' : 'Mute'}</option><option value="ban">Ban</option></select></div></div>`).join('') : '<p class="soft">Nobody online.</p>';
+              <option value="${pl.gm === 'SPECTATOR' ? 'survival' : 'spectator'}">${pl.gm === 'SPECTATOR' ? 'Back to survival' : 'Spectator mode'}</option><option value="warn">Warn</option><option value="kick">Kick</option><option value="${pl.muted ? 'unmute' : 'mute'}">${pl.muted ? 'Unmute' : 'Mute'}</option><option value="ban">Ban</option></select></div></div>`).join('') : '<p class="soft">Nobody online.</p>';
+      { const pb = q('#lv_players'); if (pb._html !== plHtml && !pb.contains(document.activeElement)) { pb.innerHTML = plHtml; pb._html = plHtml; } }
       const sp = d.event ? Object.entries(d.event.spots || {}) : [];
       q('#lv_ev').innerHTML = d.event ? `Event: <b>${esc(d.event.title)}</b> (${esc(d.event.status)})` : 'No live event.';
       q('#lv_spots').innerHTML = `<p class="small"><b>Teleport spots</b> <span class="soft">— stand on a spot in game and type <code>/mtcserver spot all</code> or <code>/mtcserver spot &lt;team name&gt;</code></span></p>${sp.map(([k, v]) => `<div class="row" style="gap:6px;align-items:center"><span style="flex:1"><b>${esc(k)}</b> <span class="soft small">${esc(v)}</span></span><button class="btn grey sm" data-spdel="${esc(k)}">REMOVE</button></div>`).join('') || '<p class="soft small">None yet.</p>'}`;
       q('#lv_sched').innerHTML = d.schedule.length ? '<b class="small">Scheduled</b>' + d.schedule.map(s => `<div class="row" style="gap:6px;align-items:center;padding:4px 0"><span style="flex:1"><b>${esc(tl(s.at))}</b> · ${esc(s.label)} <span class="soft small">by ${esc(s.by)}</span></span><button class="btn grey sm" data-scdel="${esc(s.id)}">CANCEL</button></div>`).join('') : '<p class="soft small">Nothing scheduled.</p>';
-      q('#lv_reports').innerHTML = d.reports.length ? `<p class="small"><b>Reports</b></p>${d.reports.map(r => `<div class="row" style="gap:6px;align-items:center;padding:4px 0;border-top:1px solid #2a1d12"><span style="flex:1"><b>${esc(r.from)}</b> → <b>${esc(r.target)}</b>: ${esc(r.reason)} <span class="soft small">${esc(tl(r.at))}${r.loc ? ' · ' + esc(r.loc) : ''}</span></span><button class="btn grey sm" data-rdone="${esc(r.id)}">DONE</button></div>`).join('')}` : '<p class="soft small">No open reports. Players can type <code>/report &lt;player&gt; &lt;what happened&gt;</code>.</p>';
-      q('#lv_bans').innerHTML = (d.bans.length || d.mutes.length) ? [...d.bans.map(b => ['ban', b]), ...d.mutes.map(b => ['mute', b])].map(([k, b]) => `<div class="row" style="gap:6px;align-items:center;padding:4px 0;border-top:1px solid #2a1d12"><span style="flex:1"><span class="lv-tag ${k === 'ban' ? 'rec' : 'mute'}" style="margin:0 6px 0 0">${k.toUpperCase()}</span><b>${esc(b.name)}</b> <span class="soft small">${b.until ? 'until ' + esc(tl(b.until)) : 'for ever'} · by ${esc(b.by)}${b.reason ? ' · ' + esc(b.reason) : ''}</span></span><button class="btn grey sm" data-unp="${k}" data-n="${esc(b.name)}">UN${k.toUpperCase()}</button></div>`).join('') : '<p class="soft small">Nobody banned or muted.</p>';
       if (document.activeElement !== q('#lv_rs')) q('#lv_rs').value = (d.restarts || []).join(', ');
       q('#lv_allowed').textContent = 'Allowed: ' + d.allowed.join(', ') + ' (change live.allowed-commands in the plugin config.yml).';
       if (d.console) { const c = q('#lv_con'), atEnd = c.scrollTop + c.clientHeight >= c.scrollHeight - 20; c.textContent = d.console.join('\n'); if (atEnd) c.scrollTop = c.scrollHeight; }
@@ -1046,8 +1057,9 @@
       if (pa === 'tpspawn') return go('tpspawn', { name: n }, n + ' to spawn');
       if (pa === 'spectator' || pa === 'survival') return go('gm', { name: n, mode: pa.toUpperCase() }, n + ' ' + pa);
       if (pa === 'kick') { const r = prompt('Kick ' + n + '? Reason (optional):'); if (r !== null) go('kick', { name: n, reason: r ? '&cKicked by the staff: &f' + r : '' }, 'Kick ' + n); return; }
-      if (pa === 'mute' || pa === 'ban') { const m = prompt(`${pa === 'ban' ? 'Ban' : 'Mute'} ${n} for how many minutes? (0 = for ever)`, pa === 'ban' ? '1440' : '30'); if (m === null) return; const r = prompt('Reason (optional):') || '';
-        api('/api/admin/live/punish', { method: 'POST', body: { kind: pa, name: n, uuid: u || '', minutes: +m || 0, reason: r } }).then(() => { toast(pa === 'ban' ? n + ' is banned.' : n + ' is muted.'); refresh(); }).catch(x => toast(x.message, true)); return; }
+      if (pa === 'warn') { const r = prompt('Warn ' + n + '. Reason (they see it):'); if (r !== null) api('/api/admin/live/punish', { method: 'POST', body: { kind: 'warn', name: n, reason: r } }).then(x => { toast(x.msg); refresh(); }).catch(x => toast(x.message, true)); return; }
+      if (pa === 'mute' || pa === 'ban') { const m = prompt(`${pa === 'ban' ? 'Ban' : 'Mute'} ${n} for how many minutes?\n60 = 1 hour, 1440 = 1 day, 10080 = 7 days, 0 = for ever`, pa === 'ban' ? '1440' : '30'); if (m === null) return; const r = prompt('Reason (they see it):') || '';
+        api('/api/admin/live/punish', { method: 'POST', body: { kind: pa, name: n, uuid: u || '', minutes: +m || 0, reason: r, ip: pa === 'ban' } }).then(x => { toast(x.msg); refresh(); }).catch(x => toast(x.message, true)); return; }
       
       if (pa === 'unmute') return api('/api/admin/live/unpunish', { method: 'POST', body: { kind: 'mute', name: n } }).then(() => { toast(n + ' can chat again.'); refresh(); }).catch(x => toast(x.message, true));
     };
@@ -1067,8 +1079,6 @@
       if (ds.time) return go('time', { value: ds.time }, 'Time: ' + ds.time);
       if (ds.weather) return go('weather', { value: ds.weather }, 'Weather: ' + ds.weather);
       if (ds.pa) return playerAct(ds.pa, ds.n, ds.u);
-      if (ds.pun) return api('/api/admin/live/punish', { method: 'POST', body: { kind: ds.pun, name: q('#lv_pn').value, minutes: +q('#lv_pm').value || 0, reason: q('#lv_pr').value } }).then(() => { toast('Saved.'); q('#lv_pn').value = ''; refresh(); }).catch(x => toast(x.message, true));
-      if (ds.unp) return api('/api/admin/live/unpunish', { method: 'POST', body: { kind: ds.unp, name: ds.n } }).then(() => { toast('Removed.'); refresh(); }).catch(x => toast(x.message, true));
       if (ds.rdone) return api('/api/admin/live/report-done', { method: 'POST', body: { id: ds.rdone } }).then(refresh);
       if (ds.scdel) return api('/api/admin/live/schedule/' + ds.scdel, { method: 'DELETE' }).then(() => { toast('Cancelled.'); refresh(); });
       if (ds.spdel) { if (confirm('Remove the spot "' + ds.spdel + '"?')) api('/api/admin/live/spot/' + encodeURIComponent(ds.spdel), { method: 'DELETE' }).then(refresh); return; }
@@ -1076,11 +1086,61 @@
       if (b.id === 'lv_run') { const c = q('#lv_cmd').value.trim(); if (!c) return; go('cmd', { command: c }, '/' + c.replace(/^\//, '')).then(() => { q('#lv_cmd').value = ''; }); }
     };
     q('#lv_cmd').onkeydown = e => { if (e.key === 'Enter') q('#lv_run').click(); };
+    q('#lv_at').addEventListener('change', () => { if (q('#lv_at').value) q('#lv_later').checked = true; });
     // each sub-tab shows its own cards: health + players / event + world / moderation / restarts + console; RECENT on all
     const VIEW = ['overview', 'overview', 'event', 'event', 'event', 'event', 'moderation', 'console', 'console', '*'];
     [...box.children].forEach((c, i) => { c.hidden = !(VIEW[i] === '*' || VIEW[i] === view); });
     q('#lv_cbox').open = view === 'console';
     if (view !== 'overview') box.insertAdjacentHTML('afterbegin', '<p class="soft small" id="lv_mini" style="margin:0 0 10px"></p>');
+    // ---------------- moderation tab
+    let mk = 'warn';
+    const fmtLeft = m => m == null ? 'for ever' : m < 60 ? m + ' min left' : m < 2880 ? Math.round(m / 60) + ' h left' : Math.round(m / 1440) + ' days left';
+    const setKind = k => { mk = k; box.querySelectorAll('[data-mk]').forEach(b => b.classList.toggle('grey', b.dataset.mk !== k));
+      q('#md_durbox').hidden = !(k === 'mute' || k === 'ban'); q('#md_banopts').hidden = k !== 'ban';
+      const go = q('#md_go'); go.textContent = k.toUpperCase(); go.className = 'btn ' + (k === 'ban' ? 'red' : k === 'warn' ? '' : 'grey');
+      q('#md_hint').textContent = k === 'warn' ? 'A big WARNING title in game and a note in their history.' : k === 'kick' ? 'They can join again straight away.' : k === 'mute' ? 'They cannot chat in game.' : 'They are kicked and cannot join until it ends.'; };
+    async function loadMod() {
+      if (view !== 'moderation') return;
+      let m; try { m = await api('/api/admin/live/mod?q=' + encodeURIComponent(q('#md_q').value || '')); } catch (x) { return toast(x.message, true); }
+      q('#md_names').innerHTML = m.names.map(n => `<option value="${esc(n)}">`).join('');
+      if (!q('#md_wl').matches(':focus')) { q('#md_wl').value = m.cfg.warnLimit; q('#md_wb').value = m.cfg.warnBanMinutes; q('#md_ap').value = m.cfg.appeal || ''; }
+      q('#md_reports').innerHTML = m.reports.length ? m.reports.map(r => `<div class="wb-item"><div><b>${esc(r.from)}</b> reported <b>${esc(r.target)}</b><p class="small" style="margin:4px 0 0">${esc(r.reason || '(no reason)')}</p><p class="soft small" style="margin:2px 0 0">${esc(tl(r.at))}${r.loc ? ' · ' + esc(r.loc) : ''}</p></div>
+          <div class="acts"><button class="btn sm" data-fill="${esc(r.target)}" data-why="${esc(r.reason)}">ACT ON ${esc(r.target).toUpperCase()}</button><button class="btn grey sm" data-rdone="${esc(r.id)}">DONE</button></div></div>`).join('') : '<p class="soft small">No open reports. Players report with <code>/report &lt;player&gt; &lt;what happened&gt;</code>.</p>';
+      const act = [...m.bans.map(b => ['ban', b]), ...m.mutes.map(b => ['mute', b])];
+      q('#md_active').innerHTML = act.length ? act.map(([k, b]) => `<div class="wb-item"><div><span class="lv-tag ${k === 'ban' ? 'rec' : 'mute'}" style="margin:0 6px 0 0">${k.toUpperCase()}</span><b>${esc(b.name)}</b> <span class="soft small">${esc(fmtLeft(b.left))}</span>
+          <p class="small" style="margin:4px 0 0">${esc(b.reason || 'No reason')}</p><p class="soft small" style="margin:2px 0 0">by ${esc(b.by)} · ${esc(tl(b.at))}${b.ip ? ' · IP blocked (' + b.ipCount + ')' : ''}${b.webBlock ? ' · blocked on the website' : ''}${b.warns ? ' · ' + b.warns + ' warning' + (b.warns > 1 ? 's' : '') : ''}</p></div>
+          <div class="acts"><button class="btn grey sm" data-edit="${k}" data-n="${esc(b.name)}" data-r="${esc(b.reason || '')}">EDIT</button><button class="btn sm" data-unp="${k}" data-n="${esc(b.name)}">UN${k.toUpperCase()}</button></div></div>`).join('') : '<p class="soft small">Nobody is banned or muted.</p>';
+      const icon = { warn: 'WARN', mute: 'MUTE', ban: 'BAN', kick: 'KICK', unban: 'UNBAN', unmute: 'UNMUTE', unwarn: 'WARNING REMOVED' };
+      q('#md_log').innerHTML = m.log.length ? m.log.map(x => `<div class="row" style="gap:8px;align-items:center;padding:6px 0;border-top:1px solid #2a1d12"><span class="lv-tag ${/^un/.test(x.kind) ? '' : x.kind === 'ban' ? 'rec' : x.kind === 'warn' ? 'mute' : ''}" style="margin:0;min-width:64px;text-align:center">${esc(icon[x.kind] || x.kind.toUpperCase())}</span>
+          <span style="flex:1"><b>${esc(x.name)}</b> ${x.reason ? '· ' + esc(x.reason) : ''} <span class="soft small">by ${esc(x.by)} · ${esc(tl(x.at))}${x.until ? ' · until ' + esc(tl(x.until)) : ''}${x.note ? ' · ' + esc(x.note) : ''}</span></span>
+          ${x.kind === 'warn' ? `<button class="btn grey sm" data-unwarn="${esc((m.warns.find(w => w.name === x.name && Math.abs(new Date(w.at) - new Date(x.at)) < 5000) || {}).id || '')}" data-n="${esc(x.name)}" title="Remove this warning">REMOVE</button>` : ''}</div>`).join('') : '<p class="soft small">Nothing yet.</p>';
+    }
+    if (view === 'moderation') {
+      setKind('warn');
+      box.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => setKind(b.dataset.mk));
+      box.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { q('#md_min').value = b.dataset.md; box.querySelectorAll('[data-md]').forEach(x => x.classList.toggle('grey', x !== b)); });
+      box.querySelectorAll('[data-mw]').forEach(b => b.onclick = () => { q('#md_reason').value = b.dataset.mw; });
+      q('#md_go').onclick = () => {
+        const name = q('#md_name').value.trim(); if (!name) return toast('Type the Minecraft name.', true);
+        if ((mk === 'ban' || mk === 'mute') && q('#md_min').value === '') return toast('Pick how long.', true);
+        if (mk === 'ban' && !confirm(`Ban ${name}${+q('#md_min').value ? ' for ' + q('#md_min').value + ' minutes' : ' for ever'}?`)) return;
+        api('/api/admin/live/punish', { method: 'POST', body: { kind: mk, name, minutes: +q('#md_min').value || 0, reason: q('#md_reason').value, ip: q('#md_ip').checked, web: q('#md_web').checked, dm: q('#md_dm').checked } })
+          .then(x => { toast(x.msg); q('#md_name').value = ''; q('#md_reason').value = ''; loadMod(); refresh(); }).catch(x => toast(x.message, true));
+      };
+      q('#md_q').oninput = () => { clearTimeout(q('#md_q')._t); q('#md_q')._t = setTimeout(loadMod, 300); };
+      q('#md_cfg').onclick = () => api('/api/admin/live/modcfg', { method: 'PUT', body: { warnLimit: q('#md_wl').value, warnBanMinutes: q('#md_wb').value, appeal: q('#md_ap').value } }).then(() => toast('Rules saved.')).catch(x => toast(x.message, true));
+      box.addEventListener('click', ev => {
+        const b = ev.target.closest('button'); if (!b) return; const ds = b.dataset;
+        if (ds.fill) { q('#md_name').value = ds.fill; q('#md_reason').value = ds.why || ''; q('#md_name').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        if (ds.edit) { const mm = prompt(`New length for ${ds.n}, in minutes from now (0 = for ever, empty = keep):`, ''); if (mm === null) return; const r = prompt('Reason:', ds.r); if (r === null) return;
+          api('/api/admin/live/edit-punish', { method: 'POST', body: { kind: ds.edit, name: ds.n, minutes: mm, reason: r } }).then(() => { toast('Changed.'); loadMod(); }).catch(x => toast(x.message, true)); }
+        if (ds.unp) { const r = prompt(`Un${ds.unp} ${ds.n}? Why (for the history, optional):`, ''); if (r === null) return;
+          api('/api/admin/live/unpunish', { method: 'POST', body: { kind: ds.unp, name: ds.n, reason: r } }).then(() => { toast('Removed.'); loadMod(); refresh(); }).catch(x => toast(x.message, true)); }
+        if (ds.unwarn !== undefined && ds.unwarn) { if (confirm('Remove this warning from ' + ds.n + '?')) api('/api/admin/live/unpunish', { method: 'POST', body: { kind: 'warn', id: ds.unwarn, name: ds.n } }).then(() => { toast('Warning removed.'); loadMod(); }); }
+        if (ds.rdone) setTimeout(loadMod, 400);
+      });
+      loadMod(); box._mod = setInterval(() => { if (!document.body.contains(box)) return clearInterval(box._mod); if (!box.contains(document.activeElement)) loadMod(); }, 15000);
+    }
     await refresh();
     clearInterval(box._lv); box._lv = setInterval(() => { if (!document.body.contains(box)) return clearInterval(box._lv); refresh(); }, 3000);
   }

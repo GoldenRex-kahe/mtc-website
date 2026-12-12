@@ -49,7 +49,8 @@ final class LiveControl implements Listener {
     private final Set<String> done = Collections.synchronizedSet(new LinkedHashSet<>());
     final Set<UUID> frozen = ConcurrentHashMap.newKeySet(), rec = ConcurrentHashMap.newKeySet();
     volatile boolean frozenAll;
-    private volatile Map<String, String[]> bans = new HashMap<>(), mutes = new HashMap<>();   // name (or uuid) -> [until, reason]
+    private volatile Map<String, String[]> bans = new HashMap<>(), mutes = new HashMap<>(), ipBans = new HashMap<>();   // name / uuid / ip -> [until, reason]
+    private volatile String appeal = "Ask an admin in the MTC Discord.";
     private volatile String listsV = "", updateDone = "";
     private volatile boolean watchConsole, wasWatching;
     private long consolePos = -1;
@@ -79,6 +80,7 @@ final class LiveControl implements Listener {
             try { o.addProperty("ping", p.getPing()); } catch (Throwable ignored) {}
             o.addProperty("gm", p.getGameMode().name()); o.addProperty("frozen", isFrozen(p)); o.addProperty("muted", muted(p) != null);
             o.addProperty("rec", rec.contains(p.getUniqueId())); o.addProperty("staff", plugin.bypass(p));
+            try { if (p.getAddress() != null) o.addProperty("ip", p.getAddress().getAddress().getHostAddress()); } catch (Throwable ignored) {}   // for IP bans (alt accounts); admins only
             a.add(o);
         }
         return a;
@@ -111,7 +113,7 @@ final class LiveControl implements Listener {
             if (r.statusCode() != 200) { for (JsonElement a : ak) acks.add(a.getAsJsonObject()); return; }
             JsonObject j = JsonParser.parseString(r.body()).getAsJsonObject();
             watchConsole = j.has("watchConsole") && j.get("watchConsole").getAsBoolean();
-            if (j.has("lists") && j.get("lists").isJsonObject()) { JsonObject l = j.getAsJsonObject("lists"); bans = readList(l.getAsJsonArray("bans")); mutes = readList(l.getAsJsonArray("mutes")); listsV = str(j, "listsV"); }
+            if (j.has("lists") && j.get("lists").isJsonObject()) { JsonObject l = j.getAsJsonObject("lists"); bans = readList(l.getAsJsonArray("bans")); mutes = readList(l.getAsJsonArray("mutes")); ipBans = readIps(l.getAsJsonArray("bans")); if (!str(l, "appeal").isEmpty()) appeal = str(l, "appeal"); listsV = str(j, "listsV"); }
             if (j.has("restarts") && j.get("restarts").isJsonArray()) { List<String> rs = new ArrayList<>(); for (JsonElement e : j.getAsJsonArray("restarts")) rs.add(e.getAsString()); restarts = rs; }
             if (j.has("update") && j.get("update").isJsonObject()) maybeUpdate(j.getAsJsonObject("update"), key);
             if (j.has("actions") && j.get("actions").isJsonArray()) for (JsonElement e : j.getAsJsonArray("actions")) {
@@ -129,6 +131,12 @@ final class LiveControl implements Listener {
             if (!str(o, "n").isEmpty()) m.put(str(o, "n"), v); if (!str(o, "u").isEmpty()) m.put(str(o, "u").toLowerCase(Locale.ROOT), v); }
         return m;
     }
+    private static Map<String, String[]> readIps(JsonArray a) {
+        Map<String, String[]> m = new HashMap<>(); if (a == null) return m;
+        for (JsonElement e : a) { JsonObject o = e.getAsJsonObject(); if (!o.has("ips") || !o.get("ips").isJsonArray()) continue;
+            String[] v = { str(o, "until"), str(o, "reason") }; for (JsonElement ip : o.getAsJsonArray("ips")) m.put(ip.getAsString(), v); }
+        return m;
+    }
     void event(JsonObject e) { events.add(e); while (events.size() > 500) events.poll(); }
     private void ack(String id, boolean ok, String msg) { JsonObject a = new JsonObject(); a.addProperty("id", id); a.addProperty("ok", ok); a.addProperty("msg", msg); acks.add(a); }
 
@@ -139,6 +147,10 @@ final class LiveControl implements Listener {
         try {
             String msg;
             switch (type) {
+                case "warn": { Player p = need(g); String why = str(g, "reason"); int n = g.has("count") ? g.get("count").getAsInt() : 1, lim = g.has("limit") ? g.get("limit").getAsInt() : 0;
+                    p.sendTitle(ChatColor.RED + "" + ChatColor.BOLD + "WARNING", ChatColor.YELLOW + (why.isEmpty() ? "From the MTC staff" : why), 10, 80, 20); ding(p, 0.5f);
+                    p.sendMessage(MTCServerControl.P + ChatColor.RED + "You were warned by the staff" + (why.isEmpty() ? "." : ": " + ChatColor.WHITE + why) + ChatColor.GRAY + " (" + n + (lim > 0 ? " of " + lim + "; at " + lim + " you are banned for a while" : "") + ")");
+                    msg = "Warned " + p.getName() + "."; break; }
                 case "kick": { Player p = need(g); p.kickPlayer(color(str(g, "reason").isEmpty() ? "&cYou were kicked by the staff." : str(g, "reason"))); msg = "Kicked " + p.getName() + "."; break; }
                 case "freeze": { Player p = need(g); boolean on = !g.has("on") || g.get("on").getAsBoolean(); if (on) frozen.add(p.getUniqueId()); else frozen.remove(p.getUniqueId());
                     p.sendTitle(on ? ChatColor.AQUA + "" + ChatColor.BOLD + "FROZEN" : ChatColor.GREEN + "" + ChatColor.BOLD + "YOU CAN MOVE", on ? ChatColor.GRAY + "Wait for the staff" : "", 5, 50, 10); msg = (on ? "Froze " : "Unfroze ") + p.getName() + "."; break; }
@@ -259,7 +271,12 @@ final class LiveControl implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onPreLogin(AsyncPlayerPreLoginEvent e) {
         String[] b = entry(bans, e.getName(), e.getUniqueId());
-        if (b != null) e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED, "§6§lMTC EVENTS\n\n§cYou are banned " + until(b[0]) + "." + (b[1].isEmpty() ? "" : "\n§7Reason: §f" + b[1]) + "\n\n§7Ask an admin in the MTC Discord.");
+        boolean byIp = false;
+        if (b == null && e.getAddress() != null) { String[] v = ipBans.get(e.getAddress().getHostAddress()); if (v != null && (v[0].isEmpty() || java.time.Instant.parse(v[0]).isAfter(java.time.Instant.now()))) { b = v; byIp = true; } }
+        if (b != null) {
+            e.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED, "§6§lMTC EVENTS\n\n§cYou are banned " + until(b[0]) + "." + (b[1].isEmpty() ? "" : "\n§7Reason: §f" + b[1]) + "\n\n§7" + appeal);
+            if (byIp) plugin.getLogger().info(e.getName() + " was turned away: same connection as a banned player.");
+        }
     }
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onChat(AsyncPlayerChatEvent e) {

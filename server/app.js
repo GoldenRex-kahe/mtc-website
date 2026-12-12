@@ -314,8 +314,8 @@ function alertEmbed({ title, text, color }) {
   return { author: { name: 'MTC · MC Thamizh Creators', icon_url: cfg.publicUrl + '/assets/logo.png' }, title: title.slice(0, 256), description: String(text || '').slice(0, 4000), color: COL[color] || COL.info, timestamp: new Date().toISOString() };
 }
 // fire and forget: an alert never blocks or breaks the admin action; every try is logged with the full message
-function alertUser(userId, kind, { title, text, color = 'info', buttons = [] }) {
-  if (!/^\d{15,}$/.test(String(userId || '')) || !alertCfg().dm[kind] || !discord.ready()) return;
+function alertUser(userId, kind, { title, text, color = 'info', buttons = [], force = false }) {   // force: an admin asked for this DM (it ignores the DM setting)
+  if (!/^\d{15,}$/.test(String(userId || '')) || (!force && !alertCfg().dm[kind]) || !discord.ready()) return;
   const who = (discord.cachedMember(userId) || {}), u = D().users[userId] || {}, by = actor.getStore() || null;
   const rec = { kind, to: userId, toName: who.name || u.name || '', toUsername: who.username || u.username || '', toAvatar: who.avatar || u.avatar || '',
     title, text: String(text || ''), color, buttons: buttons.filter(Boolean).map(x => ({ label: x.label, url: x.url })), by: by && by.name ? { name: by.name, admin: !!by.admin } : null, ok: null, tries: 0 };
@@ -2270,7 +2270,7 @@ const bridge = require('./bridge')({ on, D, store, cfg, err, readBody, needAdmin
   pluginAuth: serverPlugin.pluginAuth, addCommand: serverPlugin.addCommand, pluginSeen: serverPlugin.pluginSeen, hooks: serverPlugin.hooks });
 bridge.NO_LOG.forEach(k => NO_LOG.add(k));
 // live server control: players, moderation, event controls, game settings, stats, console, restarts, plugin auto-update (server/live.js)
-const liveCtl = require('./live')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, logErr, pluginAuth: serverPlugin.pluginAuth, pluginSeen: serverPlugin.pluginSeen });
+const liveCtl = require('./live')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, alertUser, logErr, pluginAuth: serverPlugin.pluginAuth, pluginSeen: serverPlugin.pluginSeen });
 liveCtl.NO_LOG.forEach(k => NO_LOG.add(k));
 // the bot's own avatar and banner (server/botprofile.js)
 require('./botprofile')({ on, cfg, err, readBody, needAdmin });

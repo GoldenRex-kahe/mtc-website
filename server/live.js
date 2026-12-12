@@ -8,7 +8,7 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
 module.exports = function install(x) {
-  const { on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, pluginAuth, pluginSeen, logErr } = x;
+  const { on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, pluginAuth, pluginSeen, logErr, alertUser = () => {} } = x;
   const P = () => (D().settings.plugin = D().settings.plugin || {});
   const L = () => (P().live = P().live || {});
   const now = () => new Date().toISOString();
@@ -36,7 +36,12 @@ module.exports = function install(x) {
   // ------------------------------------------------------------------ bans, mutes (website lists, sent to the plugin when they change)
   const BANS = () => (L().bans = L().bans || []), MUTES = () => (L().mutes = L().mutes || []);
   const activeList = l => l.filter(b => !b.until || new Date(b.until) > Date.now());
-  const listsV = () => crypto.createHash('sha1').update(JSON.stringify([activeList(BANS()), activeList(MUTES())])).digest('hex').slice(0, 12);
+  const MODCFG = () => (L().modcfg = L().modcfg || { warnLimit: 3, warnBanMinutes: 1440, appeal: 'Ask an admin in the MTC Discord.' });
+  const LOG = () => (L().modlog = L().modlog || []), WARNS = () => (L().warns = L().warns || []), IPS = () => (L().ips = L().ips || {});
+  const logMod = e => { LOG().unshift({ id: crypto.randomBytes(5).toString('hex'), at: now(), ...e }); L().modlog = LOG().slice(0, 500); };
+  const listsV = () => crypto.createHash('sha1').update(JSON.stringify([activeList(BANS()), activeList(MUTES()), MODCFG().appeal])).digest('hex').slice(0, 12);
+  // the website account that uses this Minecraft name (for the Discord DM and "also block on the website")
+  function userOfMc(name) { const n = low(name); for (const [uid, u] of Object.entries(D().users)) { const m = (mcOf(uid, u.username) || {}).mc || u.mc; if (m && low(m) === n) return uid; } return null; }
 
   // ------------------------------------------------------------------ schedules (any action at a time)
   const SCHED = () => (L().schedule = L().schedule || []);
@@ -80,6 +85,7 @@ module.exports = function install(x) {
     const b = await readBody(req, 512 * 1024), t = Date.now(), e = liveEvent();
     const gap = live.at ? Math.min(30, (t - live.at) / 1000) : 0;
     if (Array.isArray(b.players)) {
+      for (const p of b.players.slice(0, 300)) { const ip = String(p.ip || '').slice(0, 45), k = low(p.n); if (!ip || !k) continue; const l = IPS()[k] = IPS()[k] || []; if (!l.includes(ip)) { l.unshift(ip); IPS()[k] = l.slice(0, 5); dirty = true; } }
       live.players = b.players.slice(0, 300).map(p => ({ n: clean(p.n).slice(0, 40), u: String(p.u || ''), be: !!p.be, team: clean(p.team).slice(0, 30), w: clean(p.w).slice(0, 40), x: Math.round(+p.x || 0), y: Math.round(+p.y || 0), z: Math.round(+p.z || 0),
         hp: Math.round(+p.hp || 0), food: Math.round(+p.food || 0), ping: +p.ping || 0, gm: clean(p.gm).slice(0, 12), frozen: !!p.frozen, muted: !!p.muted, rec: !!p.rec, staff: !!p.staff }));
       // playtime and automatic check-in for the live event
@@ -122,7 +128,7 @@ module.exports = function install(x) {
     const v = listsV(), j = jarNow();
     const out = { ok: true, actions: queue.map(a => ({ id: a.id, type: a.type, args: a.args, by: a.by })), watchConsole: live.watchUntil > t,
       restarts: L().restarts || [], update: j.version ? { version: j.version, sha: j.sha } : null, spots: e ? e.spots || {} : {}, listsV: v };
-    if (b.listsV !== v) out.lists = { bans: activeList(BANS()).map(x => ({ n: low(x.name), u: x.uuid || '', until: x.until || '', reason: x.reason || '' })), mutes: activeList(MUTES()).map(x => ({ n: low(x.name), u: x.uuid || '', until: x.until || '', reason: x.reason || '' })) };
+    if (b.listsV !== v) out.lists = { appeal: MODCFG().appeal || '', bans: activeList(BANS()).map(x => ({ n: low(x.name), u: x.uuid || '', until: x.until || '', reason: x.reason || '', ips: x.ip ? x.ips || [] : [] })), mutes: activeList(MUTES()).map(x => ({ n: low(x.name), u: x.uuid || '', until: x.until || '', reason: x.reason || '' })) };
     return out;
   });
   // the jar, for the plugin's auto-update
@@ -146,7 +152,7 @@ module.exports = function install(x) {
       allowed: L().allowedHint || ['say', 'tp', 'give', 'time', 'weather', 'gamemode', 'effect', 'clear', 'kill', 'spawnpoint', 'xp', 'tellraw', 'title', 'difficulty', 'gamerule', 'worldborder', 'playsound'] };   // the plugin's default live.allowed-commands
   });
   // one button = one action for the plugin (now, or at a time)
-  const ACTIONS = ['kick', 'freeze', 'tpspawn', 'tpto', 'gm', 'msg', 'countdown', 'pause', 'resume', 'rule', 'time', 'weather', 'border', 'broadcast', 'cmd', 'tpall', 'tpteams', 'unfreezeall', 'heal'];
+  const ACTIONS = ['warn', 'kick', 'freeze', 'tpspawn', 'tpto', 'gm', 'msg', 'countdown', 'pause', 'resume', 'rule', 'time', 'weather', 'border', 'broadcast', 'cmd', 'tpall', 'tpteams', 'unfreezeall', 'heal'];
   on('POST', '/api/admin/live/action', async req => {
     const u = needAdmin(req), b = await readBody(req);
     if (!ACTIONS.includes(b.type)) throw err(400, 'Unknown action.');
@@ -163,21 +169,75 @@ module.exports = function install(x) {
     const a = act(b.type, args, who(u), label); return { ok: true, id: a.id };
   });
   on('DELETE', '/api/admin/live/schedule/:id', async (req, res, p) => { needAdmin(req); L().schedule = SCHED().filter(s => s.id !== p.id); store.save(); return { ok: true }; });
-  // bans and mutes (minutes 0 = for ever); a ban also kicks them now
-  on('POST', '/api/admin/live/punish', async req => {
-    const u = needAdmin(req), b = await readBody(req), kind = b.kind === 'mute' ? 'mute' : 'ban';
-    const name = clean(b.name).slice(0, 40); if (!/^[.*]?[A-Za-z0-9_ ]{2,20}$/.test(name)) throw err(400, 'That is not a Minecraft name.');
-    const mins = Math.max(0, Math.min(525600, Math.round(+b.minutes || 0)));
-    const rec = { name, uuid: String(b.uuid || ''), reason: clean(b.reason).slice(0, 200), until: mins ? new Date(Date.now() + mins * 60e3).toISOString() : '', by: who(u), at: now() };
+  // ------------------------------------------------------------------ moderation: warn, mute, kick, ban (with IP block, website block, Discord DM), edit, history
+  const IST_FMT = iso => new Date(iso).toLocaleString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+  const okName = n => /^[.*]?[A-Za-z0-9_ ]{2,20}$/.test(n);
+  const online = () => Date.now() - live.at < 15e3;
+  function punish(u, b) {
+    const kind = ['warn', 'mute', 'kick', 'ban'].includes(b.kind) ? b.kind : 'ban', by = who(u);
+    const name = clean(b.name).slice(0, 40); if (!okName(name)) throw err(400, 'That is not a Minecraft name.');
+    const reason = clean(b.reason).slice(0, 200), mins = Math.max(0, Math.min(525600, Math.round(+b.minutes || 0)));
+    const until = mins ? new Date(Date.now() + mins * 60e3).toISOString() : '', uid = userOfMc(name);
+    let msg = '';
+    if (kind === 'warn') {
+      WARNS().unshift({ id: crypto.randomBytes(5).toString('hex'), name, reason, by, at: now() });
+      const count = WARNS().filter(w => low(w.name) === low(name)).length, cfgm = MODCFG();
+      if (online()) act('warn', { name, reason, count, limit: cfgm.warnLimit }, by, 'Warn ' + name);
+      logMod({ kind: 'warn', name, reason, by, note: `warning ${count}${cfgm.warnLimit ? ' of ' + cfgm.warnLimit : ''}` });
+      if (b.dm !== false && uid) alertUser(uid, 'member', { force: true, title: '⚠️ Warning from the MTC staff', color: 'no', text: `You were warned on the Minecraft server${reason ? ':\n**' + reason + '**' : '.'}\nThis is warning ${count}${cfgm.warnLimit ? ' of ' + cfgm.warnLimit + '. At ' + cfgm.warnLimit + ' you are banned for a while' : ''}.` });
+      msg = `${name} warned (${count}${cfgm.warnLimit ? '/' + cfgm.warnLimit : ''}).`;
+      if (cfgm.warnLimit && count >= cfgm.warnLimit && !activeList(BANS()).some(x => low(x.name) === low(name))) {
+        punish({ name: 'Auto (warnings)' }, { kind: 'ban', name, minutes: cfgm.warnBanMinutes, reason: `Too many warnings (${count})${reason ? ': ' + reason : ''}`, ip: false, dm: b.dm });
+        msg += ` That is ${count} warnings, so they are banned for ${cfgm.warnBanMinutes ? Math.round(cfgm.warnBanMinutes / 60) + ' h' : 'ever'}.`;
+      }
+      store.save(); return msg;
+    }
+    if (kind === 'kick') {
+      if (!online()) throw err(409, 'The Minecraft server is not connected.');
+      act('kick', { name, reason: reason ? '&cKicked by the staff: &f' + reason : '' }, by, 'Kick ' + name); logMod({ kind: 'kick', name, reason, by }); store.save(); return `Kicking ${name}.`;
+    }
+    const rec = { id: crypto.randomBytes(5).toString('hex'), name, uuid: String(b.uuid || ''), reason, until, by, at: now() };
+    if (kind === 'ban') { rec.ip = !!b.ip; rec.ips = rec.ip ? (IPS()[low(name)] || []).slice() : []; if (b.web && uid) { const usr = D().users[uid] = D().users[uid] || {}; if (!usr.blocked) { usr.blocked = true; rec.webBlock = uid; } } }
     const l = kind === 'ban' ? BANS() : MUTES(); const i = l.findIndex(x => low(x.name) === low(name)); if (i >= 0) l.splice(i, 1); l.unshift(rec);
-    store.save();
-    if (kind === 'ban' && Date.now() - live.at < 15e3) act('kick', { name, reason: `§cYou are banned${rec.until ? ' until ' + new Date(rec.until).toLocaleString('en-IN', { timeZone: IST, day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : ''}.${rec.reason ? '\n§7Reason: §f' + rec.reason : ''}` }, who(u), 'Ban ' + name);
-    alertStaff('system', { title: `${kind === 'ban' ? '⛔ Banned' : '🔇 Muted'}: ${name}`, text: `By **${rec.by}**${rec.until ? ' until ' + new Date(rec.until).toLocaleString('en-IN', { timeZone: IST }) : ' (no end)'}${rec.reason ? '\n**Reason:** ' + rec.reason : ''}`, color: RED, tab: 'live', noPing: true });
-    return { ok: true };
-  });
+    logMod({ kind, name, reason, until, by, note: [rec.ip ? `IP blocked (${rec.ips.length})` : '', rec.webBlock ? 'blocked on the website' : ''].filter(Boolean).join(', ') });
+    if (kind === 'ban' && online()) act('kick', { name, reason: `§cYou are banned${until ? ' until ' + IST_FMT(until) : ''}.${reason ? '\n§7Reason: §f' + reason : ''}` }, by, 'Ban ' + name);
+    if (b.dm !== false && uid) alertUser(uid, 'member', { force: true, title: kind === 'ban' ? '⛔ You are banned from the MTC Minecraft server' : '🔇 You are muted on the MTC Minecraft server', color: 'no',
+      text: `${until ? 'Until **' + IST_FMT(until) + '**' : '**No end date**'}${reason ? '\n**Reason:** ' + reason : ''}\n\n${MODCFG().appeal || ''}` });
+    alertStaff('system', { title: `${kind === 'ban' ? '⛔ Banned' : '🔇 Muted'}: ${name}`, text: `By **${by}**${until ? ' until ' + IST_FMT(until) : ' (no end)'}${reason ? '\n**Reason:** ' + reason : ''}${rec.ip ? '\nIP blocked too' : ''}${rec.webBlock ? '\nBlocked on the website too' : ''}`, color: RED, tab: 'server', noPing: true });
+    store.save(); return `${name} is ${kind === 'ban' ? 'banned' : 'muted'}${until ? ' until ' + IST_FMT(until) : ' with no end'}.`;
+  }
+  on('POST', '/api/admin/live/punish', async req => { const u = needAdmin(req); const b = await readBody(req); return { ok: true, msg: punish(u, b) }; });
   on('POST', '/api/admin/live/unpunish', async req => {
-    needAdmin(req); const b = await readBody(req), l = b.kind === 'mute' ? MUTES() : BANS();
-    const i = l.findIndex(x => low(x.name) === low(b.name)); if (i >= 0) l.splice(i, 1); store.save(); return { ok: true };
+    const u = needAdmin(req), b = await readBody(req), kind = b.kind === 'mute' ? 'mute' : b.kind === 'warn' ? 'warn' : 'ban';
+    if (kind === 'warn') { L().warns = WARNS().filter(w => w.id !== b.id); logMod({ kind: 'unwarn', name: clean(b.name), reason: clean(b.reason).slice(0, 200), by: who(u) }); store.save(); return { ok: true }; }
+    const l = kind === 'mute' ? MUTES() : BANS(), i = l.findIndex(x => low(x.name) === low(b.name)); if (i < 0) throw err(404, 'Not on the list.');
+    const [rec] = l.splice(i, 1);
+    if (rec.webBlock && D().users[rec.webBlock]) D().users[rec.webBlock].blocked = false;
+    logMod({ kind: 'un' + kind, name: rec.name, reason: clean(b.reason).slice(0, 200), by: who(u) });
+    const uid = userOfMc(rec.name); if (uid && b.dm !== false) alertUser(uid, 'member', { force: true, title: kind === 'ban' ? '✅ Your Minecraft ban was lifted' : '✅ You can chat again on the Minecraft server', color: 'ok', text: 'The MTC staff removed it. Welcome back!' });
+    store.save(); return { ok: true };
+  });
+  on('POST', '/api/admin/live/edit-punish', async req => {
+    const u = needAdmin(req), b = await readBody(req), l = b.kind === 'mute' ? MUTES() : BANS(), rec = l.find(x => low(x.name) === low(b.name));
+    if (!rec) throw err(404, 'Not on the list.');
+    if (b.minutes !== undefined && b.minutes !== '') { const m = Math.max(0, Math.round(+b.minutes || 0)); rec.until = m ? new Date(Date.now() + m * 60e3).toISOString() : ''; }
+    if (b.reason !== undefined) rec.reason = clean(b.reason).slice(0, 200);
+    if (b.ip !== undefined && b.kind !== 'mute') { rec.ip = !!b.ip; rec.ips = rec.ip ? [...new Set([...(rec.ips || []), ...(IPS()[low(rec.name)] || [])])] : []; }
+    logMod({ kind: 'edit ' + (b.kind === 'mute' ? 'mute' : 'ban'), name: rec.name, reason: rec.reason, until: rec.until, by: who(u) }); store.save(); return { ok: true };
+  });
+  on('GET', '/api/admin/live/mod', async (req, res, p, url) => {
+    needAdmin(req); const qn = low(url.searchParams.get('q') || '');
+    const warnCount = {}; for (const w of WARNS()) warnCount[low(w.name)] = (warnCount[low(w.name)] || 0) + 1;
+    const e = liveEvent(), names = new Set([...live.players.map(x => x.n), ...Object.keys(IPS())]);
+    if (e) for (const r of D().registrations) if (r.eventId === e.id) { const m = (mcOf(r.userId, r.username) || {}).mc || r.mc; if (m) names.add(m); }
+    const tl = x => ({ ...x, left: x.until ? Math.max(0, Math.round((new Date(x.until) - Date.now()) / 60e3)) : null, warns: warnCount[low(x.name)] || 0, ipCount: (x.ips || []).length });
+    return { cfg: MODCFG(), bans: activeList(BANS()).map(tl), mutes: activeList(MUTES()).map(tl), warns: WARNS().filter(w => !qn || low(w.name).includes(qn)).slice(0, 100),
+      log: LOG().filter(x => !qn || low(x.name).includes(qn)).slice(0, qn ? 200 : 60), reports: (L().reports || []).filter(r => !r.done).slice(0, 30), names: [...names].slice(0, 500) };
+  });
+  on('PUT', '/api/admin/live/modcfg', async req => {
+    needAdmin(req); const b = await readBody(req), c = MODCFG();
+    c.warnLimit = Math.max(0, Math.min(20, Math.round(+b.warnLimit || 0))); c.warnBanMinutes = Math.max(0, Math.min(525600, Math.round(+b.warnBanMinutes || 0))); c.appeal = clean(b.appeal).slice(0, 200);
+    store.save(); return { ok: true, cfg: c };
   });
   on('POST', '/api/admin/live/report-done', async req => { needAdmin(req); const b = await readBody(req); const r = (L().reports || []).find(x => x.id === b.id); if (r) { r.done = now(); store.save(); } return { ok: true }; });
   on('PUT', '/api/admin/live/restarts', async req => {
