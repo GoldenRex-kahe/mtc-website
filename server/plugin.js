@@ -8,7 +8,7 @@ const fs = require('fs'), path = require('path');
 module.exports = function install(x) {
   const { on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams, alertStaff = () => {}, mcOf = () => ({}) } = x;
   const S = () => D().settings;
-  const hooks = { extra: () => ({}), offline: () => {}, denied: () => {} };   // filled in by the chat bridge (server/bridge.js)
+  const hooks = { extra: () => ({}), offline: () => {}, denied: () => {}, autoStaff: () => [] };   // filled in by the chat bridge (server/bridge.js)
   const P = () => (S().plugin = S().plugin || {});
   const JAR = path.join(__dirname, '..', 'plugin', 'MTCServerControl.jar');
   if (!P().key) { P().key = crypto.randomBytes(24).toString('base64url'); store.save(); }
@@ -118,8 +118,10 @@ module.exports = function install(x) {
     expireCmds(); onCheckIn(P().seen);
     // backups: the schedule, the Drive sign-in + folder, and buttons pressed on the website
     const ev0 = pickEvent(q('event')), wl = whitelistOf(ev0);
+    // staff who can always join (closed server, whitelist): Discord admins / staff role by their website Minecraft name, extra names, LuckPerms groups
+    const staff = { names: [...new Set([...hooks.autoStaff().map(s => s.name), ...(P().staffExtra || [])].map(n => wlName(n, /^[.*]/.test(n) || / /.test(n))).filter(Boolean))], groups: P().staffGroups || null };
     const whitelist = wl ? { on: true, v: wl.v, msg: wl.msg, ...(q('wlv') === wl.v ? {} : { players: wl.players }) } : { on: false };
-    return { ...stateOf(ev0), whitelist, ...hooks.extra(), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, uuid: c.uuid, snap: c.snap, name: c.name, by: c.by })) };
+    return { ...stateOf(ev0), whitelist, staff, ...hooks.extra(), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, uuid: c.uuid, snap: c.snap, name: c.name, by: c.by })) };
   });
 
   // ---- admin
@@ -127,7 +129,7 @@ module.exports = function install(x) {
     needAdmin(req);
     const seen = P().seen || null, slug = seen && seen.slug, e = pickEvent(slug);
     const wl = whitelistOf(e);
-    return { whitelist: e ? { eventId: e.id, title: e.title, on: !!e.autoWhitelist, mode: e.autoWhitelist || '', count: wl ? wl.players.length : 0, extra: e.wlExtra || [] } : null, denied: DEN().slice(0, 15),
+    return { staff: { auto: hooks.autoStaff(), extra: P().staffExtra || [], groups: P().staffGroups || null }, whitelist: e ? { eventId: e.id, title: e.title, on: !!e.autoWhitelist, mode: e.autoWhitelist || '', count: wl ? wl.players.length : 0, extra: e.wlExtra || [] } : null, denied: DEN().slice(0, 15),
       key: P().key, seen, connected: !!(seen && Date.now() - new Date(seen.at) < 90e3), jar: fs.existsSync(JAR),
       state: stateOf(e), events: D().events.filter(x => x.status !== 'draft').map(x => ({ id: x.id, title: x.title, status: x.status, control: x.serverControl || 'auto', hours: x.hoursFrom && x.hoursTo ? `${hm(x.hoursFrom)} - ${hm(x.hoursTo)}` : '' })) };
   });
@@ -144,6 +146,13 @@ module.exports = function install(x) {
     if (b.add) { const n = clean(b.add).slice(0, 40); if (!/^[.*]?[A-Za-z0-9_ ]{2,20}$/.test(n)) throw err(400, 'That is not a Minecraft name.'); e.wlExtra = [...new Set([...(e.wlExtra || []), n])].slice(0, 300); P().denied = DEN().filter(x => x.name.toLowerCase() !== n.toLowerCase()); }
     if (b.remove) e.wlExtra = (e.wlExtra || []).filter(x => x !== b.remove);
     if (b.dismiss) P().denied = DEN().filter(x => x.name !== b.dismiss);
+    store.save(); return { ok: true };
+  });
+  on('PUT', '/api/admin/plugin/staff', async req => {
+    needAdmin(req); const b = await readBody(req);
+    P().staffExtra = [...new Set(String(b.extra || '').split(/[\n,]+/).map(s => clean(s).trim()).filter(s => /^[.*]?[A-Za-z0-9_ ]{2,20}$/.test(s)))].slice(0, 100);
+    const g = String(b.groups || '').split(/[\s,]+/).map(s => s.trim().toLowerCase()).filter(s => /^[a-z0-9_-]{1,36}$/.test(s));
+    P().staffGroups = g.length ? [...new Set(g)].slice(0, 30) : null;
     store.save(); return { ok: true };
   });
   on('POST', '/api/admin/plugin/new-key', async req => {

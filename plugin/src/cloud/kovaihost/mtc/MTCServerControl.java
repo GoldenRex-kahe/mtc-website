@@ -70,6 +70,9 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     private volatile boolean listedOnce, sendingRestore, greeted;
     // auto-whitelist from the website (players registered for the event), Java and Bedrock, kept in whitelist-cache.json
     private volatile boolean wlOn;
+    // staff from the website (Discord admins / staff role by their Minecraft name, extra names) and LuckPerms groups set there
+    private volatile Set<String> staffNames = new HashSet<>();
+    private volatile List<String> staffGroups = null;
     private volatile String wlVer = "", wlMsg = "";
     private volatile Set<String> wlJava = new HashSet<>(), wlBed = new HashSet<>(), wlAny = new HashSet<>();
     private volatile long lastOk;
@@ -194,6 +197,15 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         applyBackupFromWebsite(j);
         bridge.apply(j);
         applyWhitelist(j);
+        JsonElement stf = j.get("staff");
+        if (stf != null && stf.isJsonObject()) {
+            Set<String> ns = new HashSet<>(); JsonElement na = stf.getAsJsonObject().get("names");
+            if (na != null && na.isJsonArray()) for (JsonElement n : na.getAsJsonArray()) ns.add(n.getAsString().toLowerCase(Locale.ROOT).replace(' ', '_'));
+            staffNames = ns;
+            JsonElement ga = stf.getAsJsonObject().get("groups"); List<String> gs = null;
+            if (ga != null && ga.isJsonArray()) { gs = new ArrayList<>(); for (JsonElement g : ga.getAsJsonArray()) gs.add(g.getAsString()); }
+            staffGroups = gs;
+        }
         if (!greeted) { greeted = true; connectedLine(); }
         applyTeams(managed && j.has("teams") && j.get("teams").isJsonObject() ? j.getAsJsonObject("teams") : null);
         JsonElement tb = j.get("tab");
@@ -441,7 +453,9 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     // ------------------------------------------------------------------ players
     boolean bypass(Player p) {
         if (getConfig().getBoolean("ops-bypass", true) && p.isOp()) return true;
+        if (staffNames.contains(norm(p.getName()).replace(' ', '_'))) return true;   // on the website's staff list
         for (String perm : getConfig().getStringList("bypass-permissions")) if (p.hasPermission(perm)) return true;
+        List<String> gs = staffGroups; if (gs != null) for (String g : gs) if (p.hasPermission("group." + g)) return true;   // LuckPerms groups set on the website
         return false;
     }
 
@@ -451,7 +465,11 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         // players on the website's list get in even if the vanilla /whitelist is on (Bedrock players are usually stuck there)
         if (e.getResult() == PlayerLoginEvent.Result.KICK_WHITELIST && wlOn && onList(p)) e.allow();
         if (e.getResult() != PlayerLoginEvent.Result.ALLOWED) return;
-        if (known && managed && !open && !bypass(p)) { e.disallow(PlayerLoginEvent.Result.KICK_OTHER, deny.isEmpty() ? "The server is closed." : deny); return; }
+        if (known && managed && !open && !bypass(p)) {
+            e.disallow(PlayerLoginEvent.Result.KICK_OTHER, deny.isEmpty() ? "The server is closed." : deny);
+            getLogger().info(p.getName() + " tried to join while the server is closed. Not staff: not op, no mtc.bypass or staff LuckPerms group, not on the website's staff list (Admin > MC Server > Server & whitelist).");
+            return;
+        }
         if (wlOn && !bypass(p) && !onList(p)) {
             e.disallow(PlayerLoginEvent.Result.KICK_WHITELIST, (wlMsg.isEmpty() ? "You are not on the list for this event." : wlMsg).replace("{name}", p.getName()));
             getLogger().info(p.getName() + " is not on the website's list for this event, turned away.");

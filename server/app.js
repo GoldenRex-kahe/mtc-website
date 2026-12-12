@@ -2272,6 +2272,16 @@ bridge.NO_LOG.forEach(k => NO_LOG.add(k));
 // live server control: players, moderation, event controls, game settings, stats, console, restarts, plugin auto-update (server/live.js)
 const liveCtl = require('./live')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, alertUser, logErr, pluginAuth: serverPlugin.pluginAuth, pluginSeen: serverPlugin.pluginSeen });
 liveCtl.NO_LOG.forEach(k => NO_LOG.add(k));
+// staff who can always join the Minecraft server: website admins (Discord admin roles) and the staff role, by the Minecraft name on their website account
+let staffMc = [];
+async function refreshStaffMc() {
+  const r = await discord.allMembers().catch(() => null); if (!r) return;
+  const roles = new Set([...cfg.adminRoleIds, alertCfg().staffRole].filter(Boolean)), out = [];
+  for (const m of r.members) if (cfg.adminIds.includes(m.id) || (m.roles || []).some(x => roles.has(x))) { const mc = (mcOf(m.id, m.username) || {}).mc; if (mc) out.push({ name: mc, who: m.name }); }
+  staffMc = out;
+}
+serverPlugin.hooks.autoStaff = () => staffMc;
+if (discord.ready()) { setTimeout(() => refreshStaffMc().catch(() => {}), 10e3); setInterval(() => refreshStaffMc().catch(() => {}), 5 * 60e3).unref(); }
 // the bot's own avatar and banner (server/botprofile.js)
 require('./botprofile')({ on, cfg, err, readBody, needAdmin });
 // seasonal look (snow, Diwali lights...) (server/theme.js)
