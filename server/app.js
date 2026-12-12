@@ -114,7 +114,7 @@ const TEAM_NAMES = { 2: 'Duos', 3: 'Trios', 4: 'Squads of 4' };
 const TEAM_FORM = { choose: 'players make their own teams', admins: 'admins pick the teams', random: 'random teams' };
 const playOf = e => e.teamPlay || ((e.teamSize || 1) > 1 ? 'teams' : 'solo');
 function teamText(e, short) { const n = Math.max(2, e.teamSize || 2), play = playOf(e); if (play === 'solo' || (e.teamSize || 1) <= 1) return short ? 'Solo' : 'Solo, every player for themself';
-  if (play === 'both') return short ? `Solo or teams of ${n}` : `Solo or teams of up to ${n} · play alone or make a team`;
+  if (play === 'both') return short ? `Teams of up to ${n} (optional)` : `Teams of up to ${n} · make or join a team, or play without one`;
   const size = TEAM_NAMES[n] || `Teams of ${n}`; return short ? size : `${size} · ${TEAM_FORM[e.teamForm] || TEAM_FORM.choose}`; }
 // ---- teams of an event: auto-pick (fill players without a team, or draw random teams) and the list the plugin uses
 const TEAM_COLORS = ['RED', 'BLUE', 'GREEN', 'YELLOW', 'AQUA', 'LIGHT_PURPLE', 'GOLD', 'DARK_AQUA', 'DARK_GREEN', 'DARK_PURPLE', 'DARK_RED', 'DARK_BLUE', 'WHITE', 'GRAY'];
@@ -144,18 +144,19 @@ function drawTeams(e, redraw) {
   return { changed };
 }
 // teams with their players' Minecraft names (for the plugin's tab list and chat prefixes)
+let teamOk = () => true;   // set by server/teams.js: teams waiting for approval do not count yet
 function teamsOf(e) {
   const play = playOf(e), regs = D().registrations.filter(r => r.eventId === e.id && r.status === 'approved');
   const teams = new Map(), solo = [], noMc = [];
   for (const r of regs) {
     const mc = (r.mc || mcOf(r.userId, r.username).mc || '').trim(); if (!mc) { noMc.push(r.name || r.username || '?'); continue; }   // the plugin can only match Minecraft names
-    const t = play === 'solo' ? '' : String(r.team || '').trim();
+    const t = play === 'solo' || !teamOk(r) ? '' : String(r.team || '').trim();
     if (!t) { solo.push(mc); continue; }
     const k = t.toLowerCase(); if (!teams.has(k)) teams.set(k, { name: t.replace(/§/g, '').slice(0, 24), players: [] });
     teams.get(k).players.push(mc);
   }
   const list = [...teams.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((t, i) => ({ id: 'mtc' + i, color: TEAM_COLORS[i % TEAM_COLORS.length], ...t }));
-  return { play, list, solo, noMc };
+  return { play, list, solo, noMc, soloLabel: (e.teamSoloLabel || 'No Team').replace(/§/g, '').slice(0, 16) };
 }
 function pubEvent(e) {
   const regs = D().registrations.filter(r => r.eventId === e.id);
@@ -402,6 +403,12 @@ function eventFields(b, prev = {}) {
     teamForm: ['choose', 'admins', 'random'].includes(b.teamForm) ? b.teamForm : (prev.teamForm || 'choose'),
     // play style: solo, teams, or both (players may join alone or in a team of up to teamSize)
     teamPlay: ['solo', 'teams', 'both'].includes(b.teamPlay) ? b.teamPlay : (prev.teamPlay || ((b.teamSize !== undefined ? +b.teamSize : prev.teamSize || 1) > 1 ? 'teams' : 'solo')),
+    // teams made by players: admins approve new teams (optional), team changes close N hours before the start, join requests on/off,
+    // and the in-game tag for players without a team
+    teamApproval: b.teamApproval !== undefined ? !!b.teamApproval : !!prev.teamApproval,
+    teamEditHours: b.teamEditHours !== undefined ? int(b.teamEditHours, 0, 720, 0) : (prev.teamEditHours || 0),
+    teamRequests: b.teamRequests !== undefined ? !!b.teamRequests : prev.teamRequests !== false,
+    teamSoloLabel: b.teamSoloLabel !== undefined ? str(b.teamSoloLabel, 16, '') : (prev.teamSoloLabel || ''),
     prize: str(b.prize, 120, prev.prize || ''), summary: str(b.summary, 600, prev.summary || ''),
     rules: str(b.rules, 8000, prev.rules || ''), notes: str(b.notes, 1500, prev.notes || ''),
     serverInfo: str(b.serverInfo, 300, prev.serverInfo || ''),
@@ -1140,20 +1147,20 @@ on('POST', '/api/events/:slug/register', async (req, res, p) => {
   if (e.slots && regs.length >= e.slots) throw err(409, 'All slots are taken.');
   const b = await readBody(req);
   const answers = checkAnswers(e.form, b.answers);
-  const team = playOf(e) === 'solo' || (playOf(e) === 'teams' && (e.teamForm || 'choose') !== 'choose') ? '' : str(b.team, 40).replace(/§/g, '');
-  if (team && regs.filter(r => String(r.team || '').trim().toLowerCase() === team.trim().toLowerCase()).length >= (e.teamSize || 2)) throw err(409, `Team "${team}" is full (${e.teamSize} players). Pick another team name or leave it empty.`);
-  const r = { id: store.id(), eventId: e.id, userId: u.uid, username: u.un, name: u.name, team, note: str(b.note, 300), answers, status: 'pending', createdAt: store.now() };
+  // teams: make a team (you are the captain), join with an invite code, ask a team to take you, or play without a team (server/teams.js)
+  const r = { id: store.id(), eventId: e.id, userId: u.uid, username: u.un, name: u.name, team: '', note: str(b.note, 300), answers, status: 'pending', createdAt: store.now() };
+  const teamResult = teams.onRegister(e, r, u, b);   // throws (and nothing is saved) if the team name or code is wrong
   D().registrations.push(r); store.save();
   alertStaff('registration', { title: `📝 New registration: ${e.title}`, text: `**${u.name}** (@${u.un}) registered.`, tab: 'regs',
     fields: [{ name: 'Minecraft', value: mcOf(u.uid, u.un).mc, inline: true }, { name: 'Team', value: r.team, inline: true }, { name: 'Note', value: r.note }] });
-  return { ok: true, status: r.status };
+  return { ok: true, status: r.status, team: teamResult };
 });
 on('DELETE', '/api/events/:slug/register', async (req, res, p) => {
   const u = needUser(req); const e = evBy(p.slug); if (!e) throw err(404, 'Event not found.');
   const r = D().registrations.find(x => x.eventId === e.id && x.userId === u.uid && x.status !== 'withdrawn');
   if (!r) throw err(404, 'You are not registered.');
   if (['live', 'completed', 'unsuccessful'].includes(e.status)) throw err(400, 'The event has started, so you cannot withdraw here. Message an admin.');
-  r.status = 'withdrawn'; r.updatedAt = store.now(); store.save();
+  r.status = 'withdrawn'; r.updatedAt = store.now(); teams.onLeave(e); store.save();
   return { ok: true };
 });
 on('GET', '/api/me/registrations', async req => {
@@ -1549,7 +1556,7 @@ on('POST', '/api/admin/events/:id/registrations', async (req, res, p) => {
 // AUTO-PICK TEAMS (Admin > Registrations): players without a team get one; random events are drawn again
 on('POST', '/api/admin/events/:id/draw-teams', async (req, res, p) => {
   needAdmin(req); const e = evById(p.id); if (!e) throw err(404, 'Event not found.');
-  const b = await readBody(req); const r = drawTeams(e, !!b.redraw);
+  const b = await readBody(req); const r = drawTeams(e, !!b.redraw); teams.syncLegacy(e);
   return { ok: true, changed: r.changed, teams: teamsOf(e) };
 });
 on('PUT', '/api/admin/registrations/:id', async (req, res, p) => {
@@ -1558,7 +1565,8 @@ on('PUT', '/api/admin/registrations/:id', async (req, res, p) => {
   const before = r.status;
   if (['pending', 'approved', 'rejected', 'withdrawn'].includes(b.status)) r.status = b.status;
   const teamBefore = r.team;
-  if (b.team !== undefined) r.team = str(b.team, 40);
+  if (b.team !== undefined) { const ev = evById(r.eventId); if (ev) teams.adminSetTeamName(ev, r, b.team); else r.team = str(b.team, 40); }
+  if (r.status !== before && !['pending', 'approved'].includes(r.status)) { const ev = evById(r.eventId); if (ev) teams.onLeave(ev); }
   if (b.reason !== undefined) r.reason = str(b.reason, 200);
   r.updatedAt = store.now(); store.save();
   const e = evById(r.eventId) || { title: 'the event', slug: '' };
@@ -2207,6 +2215,9 @@ on('PUT', '/api/admin/maintenance', async req => {
 });
 
 // ---------------------------------------------------------------- community features (server/community.js)
+// player-made teams: captain, vice-captain, invite code, join requests, approval, edit deadline (server/teams.js)
+const teams = require('./teams')({ on, D, store, err, readBody, needUser, needAdmin, evBy, evById, playOf, alertUser, alertStaff, discord, cfg, mcOf });
+teamOk = teams.teamOk;
 const community = require('./community')({ on, routes, D, store, cfg, err, str, int, isoOrNull, readBody, session, needUser, needAdmin, discord, alertUser, alertStaff, linkRow,
   evById, evBy, mcOf, edOf, yt, sortEvents, publicCreators, MC_WORDS, isMcText, isMcStream, logErr, esc, playerCard, saveImage, serverStatusOf, sessionOf, gatewayState: () => gateway.state });
 community.NO_LOG.forEach(k => NO_LOG.add(k));
@@ -2525,7 +2536,8 @@ if (discord.ready() && !process.env.MTC_NO_BOT) {
         console.log(r.ok ? `Slash commands ready (${COMMANDS.length})` : 'Could not register slash commands: ' + r.status + ' ' + (await r.text()).slice(0, 200)); }
     },
     INTERACTION_CREATE: it => { if (it.guild_id && it.guild_id !== cfg.guild) return; if (it.type === 2) return onCommand(it); if (it.type === 4) return onAutocomplete(it);
-      if (it.type === 3 && /^poll(me)?:/.test(String((it.data || {}).custom_id || ''))) return community.onPollButton(it); },   // poll vote buttons
+      if (it.type === 3 && /^poll(me)?:/.test(String((it.data || {}).custom_id || ''))) return community.onPollButton(it);   // poll vote buttons
+      if (it.type === 3 && /^team:[ad]:/.test(String((it.data || {}).custom_id || ''))) return teams.onButton(it); },   // team join requests (Accept / Decline in the captain's DM)
     // an approved applicant joined: delete their invite and give the Creator role straight away
     // the member lists are cached for 10 minutes: refresh them as soon as someone joins, leaves or their roles change
     GUILD_MEMBER_UPDATE: m => { if (m.guild_id === cfg.guild) discord.forget(); },

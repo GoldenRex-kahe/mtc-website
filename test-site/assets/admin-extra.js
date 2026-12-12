@@ -864,5 +864,44 @@
     });
   }
 
-  window.MTCX = { chatBridge, inventories, worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
+
+  /* ---- admin: every team of an event (players' teams): approve, rename, captain / vice, move players, codes, lock ---- */
+  async function teamsAdmin(box, evId, refresh) {
+    let d; try { d = await api('/api/admin/events/' + evId + '/teams'); } catch (x) { box.innerHTML = ''; return; }
+    if (!d.uses) { box.innerHTML = ''; return; }
+    const go = (body, ask) => { if (ask && !confirm(ask)) return; api('/api/admin/events/' + evId + '/teams', { method: 'POST', body }).then(r => { toast(r.msg || 'Saved.'); refresh ? refresh() : teamsAdmin(box, evId); }).catch(x => toast(x.message, true)); };
+    const teamOpts = cur => `<option value="">No team</option>${d.teams.map(t => `<option value="${esc(t.id)}"${t.id === cur ? ' selected' : ''}>${esc(t.name)} (${t.count}/${t.size})</option>`).join('')}`;
+    const pend = d.teams.filter(t => t.status === 'pending').length;
+    box.innerHTML = `<details class="card" id="ta_det" style="margin:14px 0"${pend || window._taOpen ? ' open' : ''}><summary><b>👥 TEAMS (${d.teams.length})</b>${pend ? ` <span class="badge pending">${pend} TO APPROVE</span>` : ''}
+        <span class="soft small"> · teams of ${d.size} · changes ${d.editOpen ? 'open until' : 'closed since'} ${d.editUntil ? esc(fmt(d.editUntil)) : 'the start'}${d.approval ? ' · admins approve new teams' : ''}</span></summary>
+      <div class="row" style="margin:10px 0"><input type="text" id="ta_new" maxlength="24" placeholder="New team name" style="max-width:240px"><button class="btn sm" id="ta_make">MAKE TEAM</button></div>
+      ${d.teams.map(t => `<div class="wb-item" style="grid-template-columns:1fr"><div>
+          <div class="row" style="gap:8px;align-items:center"><b style="font-size:16px">${esc(t.name)}</b>${t.status === 'pending' ? '<span class="badge pending">WAITING</span>' : ''}${t.locked ? '<span class="badge withdrawn">🔒 LOCKED</span>' : ''}
+            <span class="soft small">${t.count}/${t.size} · code <code>${esc(t.code)}</code></span></div>
+          <div class="row" style="gap:6px;margin-top:8px">${t.status === 'pending' ? `<button class="btn green sm" data-ta="approve" data-t="${esc(t.id)}">APPROVE</button><button class="btn red sm" data-ta="reject" data-t="${esc(t.id)}" data-n="${esc(t.name)}">REJECT</button>` : ''}
+            <button class="btn grey sm" data-ta="rename" data-t="${esc(t.id)}" data-n="${esc(t.name)}">RENAME</button><button class="btn grey sm" data-ta="${t.locked ? 'unlock' : 'lock'}" data-t="${esc(t.id)}">${t.locked ? 'UNLOCK' : 'LOCK'}</button>
+            <button class="btn grey sm" data-ta="code" data-t="${esc(t.id)}">NEW CODE</button><button class="btn red sm" data-ta="delete" data-t="${esc(t.id)}" data-n="${esc(t.name)}">DELETE</button></div>
+          <div style="margin-top:8px">${t.members.map(m => `<div class="row" style="gap:6px;align-items:center;padding:4px 0;border-top:1px solid #2a1d12;flex-wrap:wrap">
+              <span style="flex:1;min-width:140px">${esc(m.name)} ${m.role === 'captain' ? '<span class="badge approved">👑 CAPTAIN</span>' : m.role === 'vice' ? '<span class="badge pending">⭐ VICE</span>' : ''} ${m.status === 'pending' ? '<span class="soft small">(not confirmed)</span>' : ''}</span>
+              ${m.role !== 'captain' ? `<button class="btn grey sm" data-ta="captain" data-t="${esc(t.id)}" data-u="${esc(m.userId)}">CAPTAIN</button>` : ''}
+              ${m.role === 'vice' ? `<button class="btn grey sm" data-ta="vice" data-t="${esc(t.id)}" data-u="">NOT VICE</button>` : m.role !== 'captain' ? `<button class="btn grey sm" data-ta="vice" data-t="${esc(t.id)}" data-u="${esc(m.userId)}">VICE</button>` : ''}
+              <select data-move="${esc(m.regId)}" aria-label="Move ${esc(m.name)}" style="max-width:200px">${teamOpts(t.id)}</select></div>`).join('')}</div>
+          ${(t.requests || []).length ? `<div style="margin-top:8px"><b class="small">🙋 Requests</b>${t.requests.map(q => `<div class="row" style="gap:6px;align-items:center"><span style="flex:1">${esc(q.name)}</span><button class="btn green sm" data-ta="accept" data-t="${esc(t.id)}" data-u="${esc(q.userId)}">ACCEPT</button><button class="btn red sm" data-ta="decline" data-t="${esc(t.id)}" data-u="${esc(q.userId)}">DECLINE</button></div>`).join('')}</div>` : ''}
+        </div></div>`).join('') || '<p class="soft">No teams yet.</p>'}
+      ${d.noTeam.length ? `<h4 style="margin:14px 0 6px">WITHOUT A TEAM (${d.noTeam.length})</h4>${d.noTeam.map(r => `<div class="row" style="gap:6px;align-items:center;padding:4px 0"><span style="flex:1">${esc(r.name)} ${r.status === 'pending' ? '<span class="soft small">(not confirmed)</span>' : ''}</span><select data-move="${esc(r.regId)}" style="max-width:200px">${teamOpts('')}</select></div>`).join('')}` : ''}
+      <p class="soft small" style="margin-top:10px">Admins can do anything here at any time, also after team changes close, and can move players into full or locked teams.</p></details>`;
+    wbCss();
+    const q = s => box.querySelector(s);
+    q('#ta_det').ontoggle = () => { window._taOpen = q('#ta_det').open; };
+    q('#ta_make').onclick = () => go({ action: 'create', name: q('#ta_new').value });
+    box.querySelectorAll('[data-ta]').forEach(b => b.onclick = () => {
+      const a = b.dataset.ta, body = { action: a, teamId: b.dataset.t, userId: b.dataset.u };
+      if (a === 'rename') { const n = prompt('New team name', b.dataset.n); if (n) go({ ...body, name: n }); return; }
+      if (a === 'reject') { const why = prompt(`Reject team "${b.dataset.n}"? Its players stay registered without a team. Reason for the captain (optional):`); if (why !== null) go({ ...body, reason: why }); return; }
+      go(body, a === 'delete' ? `Delete team "${b.dataset.n}"? Its players stay registered without a team.` : '');
+    });
+    box.querySelectorAll('[data-move]').forEach(s => s.onchange = () => go({ action: 'move', regId: s.dataset.move, toTeam: s.value }));
+  }
+
+  window.MTCX = { teamsAdmin, chatBridge, inventories, worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
 })();

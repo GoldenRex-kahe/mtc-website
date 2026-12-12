@@ -71,7 +71,7 @@ module.exports = function install(x) {
     const tab = { header: `\n§6§lMTC §8» §e§l${title}\n${ss ? `§7${dayTxt}${open && ctl === 'auto' && ss.closesAt ? ` §8· §7until §f${time(ss.closesAt)}` : ''}\n` : ''}`,
       footer: `\n§7{online} players online §8· §f${site}\n` };   // {online} is filled in by the plugin
     return { managed: true, open, why, control: ctl, event: { slug: e.slug, title: e.title, status: e.status }, tab,
-      teams: { play: tm.play, list: tm.list.map(t => ({ id: t.id, name: clean(t.name), color: t.color, players: t.players })), solo: tm.solo },
+      teams: { play: tm.play, list: tm.list.map(t => ({ id: t.id, name: clean(t.name), color: t.color, players: t.players })), solo: tm.solo, soloLabel: clean(tm.soloLabel) },
       day: ss ? ss.day : null, days: ss ? ss.days : null, opensAt: ss ? ss.opensAt : null, closesAt: ss && open && ctl === 'auto' ? ss.closesAt : null,
       hours: ss ? `${hm(ss.from)} - ${hm(ss.to)}` : '', motd, kick: kick || '', deny: deny || '',
       closedForStaff: '§eThe server is now closed for players. §7You are staff, so you can stay.', now: new Date().toISOString() };

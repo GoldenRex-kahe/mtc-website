@@ -238,10 +238,10 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 JsonElement pl = o.get("players");
                 if (pl != null && pl.isJsonArray()) for (JsonElement n : pl.getAsJsonArray()) { want.put(norm(n.getAsString()), id); pre.put(norm(n.getAsString()), prefix); }
             }
-            // events where players can also play alone: they get a grey [Solo]
+            // events where players can also play alone: a grey tag the admin picks (default [No Team])
             JsonElement so = t.get("solo");
             if ("both".equals(play) && so != null && so.isJsonArray() && so.getAsJsonArray().size() > 0) {
-                String id = TEAM_ID + "solo", prefix = ChatColor.GRAY + "[Solo] ";
+                String id = TEAM_ID + "solo", prefix = ChatColor.GRAY + "[" + (t.has("soloLabel") && !t.get("soloLabel").getAsString().isEmpty() ? t.get("soloLabel").getAsString() : "No Team") + "] ";
                 Team team = sb.getTeam(id); if (team == null) team = sb.registerNewTeam(id);
                 team.setPrefix(prefix); try { team.setColor(ChatColor.GRAY); } catch (Throwable ignored) {}
                 ids.add(id);

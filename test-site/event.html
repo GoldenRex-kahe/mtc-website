@@ -149,6 +149,10 @@ b.head.ini{display:grid;place-items:center;background:var(--accent);color:var(--
 .cd div{flex:1;background:#0006;border:2px solid #000;padding:10px 4px;text-align:center}
 .cd b{display:block;font-family:var(--display);font-size:16px;color:var(--accent)}
 .cd small{color:var(--soft)}
+.tm-opt{margin:6px 0 0}.tm-body{margin:4px 0 6px 28px}.tm-body input,.tm-body select{max-width:320px}
+.tm-card{background:#0d0804;border:3px solid #000;padding:12px 14px;margin-top:8px}.tm-members{margin-top:8px}.tm-m{display:flex;gap:6px;align-items:center;flex-wrap:wrap;padding:6px 0;border-top:1px solid #2a1d12}
+.tm-m .grow{flex:1;min-width:140px}.tm-acts{display:flex;gap:6px;flex-wrap:wrap}.tm-code{margin-top:10px;padding:10px;background:#1a110a;border:2px dashed #3a2a1a;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.tm-codebig{font:16px var(--display);letter-spacing:.12em;color:var(--accent,#f7931e)}.tm-req{margin-top:10px}.tm-forms{display:grid;gap:10px;margin-top:8px}.tm-forms .row{flex-wrap:nowrap;gap:6px}.tm-forms input,.tm-forms select{min-width:0;flex:1}
 </style>
 <script src="/assets/px.js"></script>
 </head>
@@ -419,12 +423,83 @@ async function feedbackBox(e, u) {
 const vidTime = m => new Date(m.published || m.createdAt || 0).getTime();
 const sortVids = (list, dir) => list.slice().sort((a, b) => dir === 'old' ? vidTime(a) - vidTime(b) : vidTime(b) - vidTime(a));
 
-function regBox(e, mine, u, who) {
+
+// ---------------- teams made by players: captain, vice-captain, invite code, join requests ----------------
+const teamsMadeByPlayers = e => { const p = e.teamPlay || (e.teamSize > 1 ? 'teams' : 'solo'); return p === 'both' || (p === 'teams' && (e.teamForm || 'choose') === 'choose'); };
+const fmtWhen = iso => new Intl.DateTimeFormat('en-IN', {weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit'}).format(new Date(iso));
+const inviteCode = () => new URLSearchParams(location.search).get('team') || '';
+// the team part of the register form
+function teamChoice(e, tv) {
+  const both = tv.play === 'both', code = inviteCode(), open = tv.editOpen;
+  const askable = (tv.teams || []).filter(t => !t.full && !t.locked);
+  const pick = code ? 'code' : '';
+  const opt = (v, label, body = '') => `<label class="check tm-opt"><input type="radio" name="tm" value="${v}"${pick === v ? ' checked' : ''}> ${label}</label>${body ? `<div class="tm-body" data-for="${v}"${pick === v ? '' : ' hidden'}>${body}</div>` : ''}`;
+  return `<div class="tm-choice"><label style="margin-top:12px">Your team <span class="soft">(${both ? `teams of up to ${tv.size}, or play without a team` : `teams of ${tv.size}`})</span></label>
+    ${open ? opt('create', '👑 <b>Make a team</b> <span class="soft small">(you are the captain and get an invite code for your teammates)</span>', `<input type="text" id="tm_name" maxlength="24" placeholder="Team name">${tv.approval ? '<p class="soft small">An admin approves new teams.</p>' : ''}`)
+      + opt('code', '🔑 <b>Join with an invite code</b> <span class="soft small">(ask your captain)</span>', `<input type="text" id="tm_code" maxlength="12" placeholder="ABC-123" value="${esc(code)}" style="text-transform:uppercase;max-width:180px">`)
+      + (tv.requests && askable.length ? opt('request', '🙋 <b>Ask a team to take you</b> <span class="soft small">(the captain accepts or declines)</span>', `<select id="tm_team">${askable.map(t => `<option value="${esc(t.id)}">${esc(t.name)} (${t.count}/${t.size})</option>`).join('')}</select>`) : '')
+      : `<p class="msg info small">Team changes are closed${tv.editUntil ? ' since ' + esc(fmtWhen(tv.editUntil)) : ''}.</p>`}
+    ${opt('solo', both ? '🚶 <b>Play without a team</b>' : '⏳ <b>I have no team yet</b> <span class="soft small">(make or join one later, or an admin puts you in one)</span>')}</div>`;
+}
+function readTeamChoice() {
+  const v = (document.querySelector('input[name=tm]:checked') || {}).value;
+  if (!v) return null;
+  return { teamMode: v, teamName: ($('#tm_name') || {}).value || '', code: ($('#tm_code') || {}).value || '', teamId: ($('#tm_team') || {}).value || '' };
+}
+function bindTeamChoice() {
+  document.querySelectorAll('input[name=tm]').forEach(r => r.onchange = () => document.querySelectorAll('.tm-body').forEach(b => { b.hidden = b.dataset.for !== r.value; }));
+}
+// after registering: the team panel
+async function teamPanel(e, box, view) {
+  let v = view; if (!v) { try { v = await api('/api/events/' + encodeURIComponent(e.slug) + '/teams'); } catch (x) { box.innerHTML = `<p class="msg err">${esc(x.message)}</p>`; return; } }
+  if (!v.uses || !v.mine) { box.innerHTML = ''; return; }
+  const my = v.teams.find(t => t.id === v.mine.teamId), lead = v.mine.role === 'captain' || v.mine.role === 'vice', cap = v.mine.role === 'captain', open = v.editOpen;
+  const act = (body, okMsg, ask) => { if (ask && !confirm(ask)) return; api('/api/events/' + encodeURIComponent(e.slug) + '/team', {method: 'POST', body}).then(r => { toast(okMsg || r.msg); teamPanel(e, box, r); }).catch(x => toast(x.message, true)); };
+  const roleTag = r => r === 'captain' ? '<span class="badge approved" title="Captain">👑 CAPTAIN</span>' : r === 'vice' ? '<span class="badge pending" title="Vice-captain">⭐ VICE</span>' : '';
+  const link = my && my.code ? location.origin + '/event.html?slug=' + encodeURIComponent(e.slug) + '&team=' + encodeURIComponent(my.code) + '#reg' : '';
+  const asked = v.mine.requestTo && v.teams.find(t => t.id === v.mine.requestTo);
+  box.innerHTML = `<div class="tm-panel" id="team"><h3 style="margin:16px 0 6px">👥 YOUR TEAM</h3>
+    ${v.editUntil ? `<p class="soft small">${open ? 'Team changes close' : 'Team changes closed'} <b>${esc(fmtWhen(v.editUntil))}</b>.</p>` : ''}
+    ${my ? `<div class="tm-card"><div class="row" style="gap:8px;align-items:center"><b style="font-size:18px;flex:1">${esc(my.name)}</b>
+        ${my.status === 'pending' ? '<span class="badge pending">WAITING FOR ADMIN</span>' : ''}${my.locked ? '<span class="badge withdrawn">🔒 LOCKED</span>' : ''}<span class="soft small">${my.count}/${my.size}</span></div>
+      <div class="tm-members">${my.members.map(m => `<div class="tm-m"><span class="grow">${esc(m.name)} ${roleTag(m.role)} ${m.confirmed ? '' : '<span class="soft small">(not confirmed yet)</span>'}</span>
+        ${open && lead && m.role !== 'captain' && m.userId !== window._myId ? `<span class="tm-acts">
+          ${cap ? (m.role === 'vice' ? `<button class="btn grey sm" data-a="vice" data-u="">NOT VICE</button>` : `<button class="btn grey sm" data-a="vice" data-u="${esc(m.userId)}">MAKE VICE</button>`) : ''}
+          ${cap ? `<button class="btn grey sm" data-a="captain" data-u="${esc(m.userId)}" data-n="${esc(m.name)}">MAKE CAPTAIN</button>` : ''}
+          ${cap || m.role === 'member' ? `<button class="btn red sm" data-a="kick" data-u="${esc(m.userId)}" data-n="${esc(m.name)}">REMOVE</button>` : ''}</span>` : ''}</div>`).join('')}</div>
+      ${lead && my.code ? `<div class="tm-code"><span class="soft small">Invite code</span> <b class="tm-codebig">${esc(my.code)}</b>
+        <button class="btn sm" id="tm_copy">COPY INVITE LINK</button>${open ? `<button class="btn grey sm" data-a="code">NEW CODE</button><button class="btn grey sm" data-a="${my.locked ? 'unlock' : 'lock'}">${my.locked ? '🔓 UNLOCK' : '🔒 LOCK'}</button><button class="btn grey sm" data-a="rename">RENAME</button>` : ''}
+        <p class="soft small" style="margin:6px 0 0">Only people with this code or link can join. ${cap && !my.members.some(m => m.role === 'vice') ? 'Pick a vice-captain to help you run the team.' : ''}</p></div>` : ''}
+      ${lead && my.requests && my.requests.length ? `<div class="tm-req"><b>🙋 Want to join</b>${my.requests.map(q => `<div class="tm-m"><span class="grow">${esc(q.name)}</span>${open ? `<button class="btn green sm" data-a="accept" data-u="${esc(q.userId)}">ACCEPT</button><button class="btn red sm" data-a="decline" data-u="${esc(q.userId)}">DECLINE</button>` : ''}</div>`).join('')}</div>` : ''}
+      ${open ? `<div class="row" style="margin-top:10px">${cap ? '<button class="btn red sm" data-a="disband">BREAK UP TEAM</button>' : ''}<button class="btn grey sm" data-a="leave">LEAVE TEAM</button></div>` : ''}</div>`
+    : asked ? `<p>You asked to join <b>${esc(asked.name)}</b>. The captain will answer soon (you get a Discord DM).</p><button class="btn grey sm" data-a="cancel">CANCEL REQUEST</button>`
+    : open ? `<p class="soft">You are not in a team${v.play === 'both' ? ' (you play without a team unless you make or join one)' : ''}.</p>
+      <div class="tm-forms">
+        <div><b>👑 Make a team</b><div class="row"><input type="text" id="tmp_name" maxlength="24" placeholder="Team name"><button class="btn sm" id="tmp_make">MAKE</button></div></div>
+        <div><b>🔑 Join with a code</b><div class="row"><input type="text" id="tmp_code" maxlength="12" placeholder="ABC-123" value="${esc(inviteCode())}" style="text-transform:uppercase"><button class="btn sm" id="tmp_join">JOIN</button></div></div>
+        ${v.requests && v.teams.some(t => !t.full && !t.locked) ? `<div><b>🙋 Ask a team</b><div class="row"><select id="tmp_team">${v.teams.filter(t => !t.full && !t.locked).map(t => `<option value="${esc(t.id)}">${esc(t.name)} (${t.count}/${t.size})</option>`).join('')}</select><button class="btn sm" id="tmp_ask">ASK</button></div></div>` : ''}
+      </div>` : `<p class="soft">You are not in a team. Team changes are closed: an admin can still put you in one.</p>`}
+    ${v.teams.length ? `<details style="margin-top:12px"><summary class="small">All teams (${v.teams.length})</summary>${v.teams.map(t => `<p class="small" style="margin:4px 0">${esc(t.name)} <span class="soft">${t.count}/${t.size}${t.full ? ' · full' : t.locked ? ' · locked' : ''} · 👑 ${esc((t.members.find(m => m.role === 'captain') || {}).name || '')}</span></p>`).join('')}</details>` : ''}</div>`;
+  box.querySelectorAll('[data-a]').forEach(b => b.onclick = () => {
+    const a = b.dataset.a, n = b.dataset.n || '';
+    if (a === 'rename') { const nn = prompt('New team name', my.name); if (nn) act({action: 'rename', name: nn}); return; }
+    act({action: a, userId: b.dataset.u}, null, a === 'kick' ? `Remove ${n} from the team?` : a === 'captain' ? `Make ${n} the captain? You become a normal member${my.members.some(m => m.role === 'vice' && m.name === n) ? ' (vice-captain)' : ''}.` : a === 'disband' ? 'Break up the team? Everyone stays registered, without a team.' : a === 'leave' ? (cap ? 'Leave the team? The vice-captain (or the next player) becomes captain.' : 'Leave the team?') : a === 'code' ? 'Make a new invite code? The old code and link stop working.' : '');
+  });
+  const c = $('#tm_copy'); if (c) c.onclick = () => navigator.clipboard.writeText(link).then(() => toast('Invite link copied. Send it to your teammates.'), () => prompt('Copy this link', link));
+  const mk = $('#tmp_make'); if (mk) mk.onclick = () => act({action: 'create', name: $('#tmp_name').value});
+  const jn = $('#tmp_join'); if (jn) jn.onclick = () => act({action: 'join', code: $('#tmp_code').value});
+  const ak = $('#tmp_ask'); if (ak) ak.onclick = () => act({action: 'request', teamId: $('#tmp_team').value});
+}
+async function regBox(e, mine, u, who) {
+  window._myId = u && u.id;
   const box = $('#reg');
   if (mine) {
-    box.innerHTML = `<h2>YOU ARE IN</h2><p>${badge(mine.status)}</p>${mine.team ? `<p>Team: <b>${esc(mine.team)}</b></p>` : ''}
+    const tp = teamsMadeByPlayers(e);
+    box.innerHTML = `<h2>YOU ARE IN</h2><p>${badge(mine.status)}</p>${mine.team && !tp ? `<p>Team: <b>${esc(mine.team)}</b></p>` : ''}
       <p class="soft small">${mine.status === 'pending' ? 'An admin will confirm your place soon.' : mine.status === 'approved' ? 'Your place is confirmed. See you in game.' : ''}</p>
-      ${e.status === 'open' ? '<button class="btn red sm" id="withdraw">WITHDRAW</button>' : ''}`;
+      ${tp ? '<div id="tmBox"><p class="soft small">Loading your team…</p></div>' : ''}
+      ${e.status === 'open' ? '<button class="btn red sm" id="withdraw" style="margin-top:12px">WITHDRAW</button>' : ''}`;
+    if (tp) teamPanel(e, $('#tmBox'));
     const w = $('#withdraw'); if (w) w.onclick = async () => {
       if (!confirm('Withdraw from ' + e.title + '?')) return;
       try { await api('/api/events/' + e.slug + '/register', {method: 'DELETE'}); toast('You have withdrawn.'); load(); } catch (x) { toast(x.message, true); }
@@ -448,11 +523,13 @@ function regBox(e, mine, u, who) {
     return;
   }
   const full = e.slots && e.taken >= e.slots;
+  let tv = null; if (teamsMadeByPlayers(e)) { try { tv = await api('/api/events/' + encodeURIComponent(e.slug) + '/teams'); } catch {} }
   box.innerHTML = `<h2>JOIN THIS EVENT</h2>
     ${full ? '<p class="msg info">All slots are taken.</p>' : `
     <form id="regForm">
       ${MTCForms.render(e.form, 'rq')}
       ${(e.teamPlay || (e.teamSize > 1 ? 'teams' : 'solo')) === 'solo' ? '<p class="soft small" style="margin:10px 0 0">👤 This is a solo event: every player for themself.</p>'
+        : tv && tv.uses ? teamChoice(e, tv)
         : e.teamPlay === 'both' ? `<label for="team">Team name <span class="soft">(optional: play alone by leaving it empty, or make a team of up to ${e.teamSize}. Everyone in your team types the same name)</span></label><input type="text" id="team" maxlength="40" placeholder="Leave empty to play solo">`
         : (e.teamForm || 'choose') === 'choose' ? `<label for="team">Team name <span class="soft">(${esc(e.teamShort || 'teams of ' + e.teamSize)}; everyone in your team types the same name. No team yet? Leave it empty or use Find a team below)</span></label><input type="text" id="team" maxlength="40">`
         : `<p class="msg info small" style="margin-top:10px">👥 ${esc(e.teamShort || 'Teams of ' + e.teamSize)}: ${e.teamForm === 'random' ? 'teams are drawn at random' : 'admins put players into teams'} before the event. You don't need a team.</p>`}
@@ -460,9 +537,15 @@ function regBox(e, mine, u, who) {
       <input type="text" id="note" maxlength="300">
       <div style="margin-top:18px"><button class="btn" type="submit">REGISTER</button></div>
     </form>`}`;
+  bindTeamChoice();
   const f = $('#regForm'); if (f) f.onsubmit = async ev => {
     ev.preventDefault(); const btn = f.querySelector('button'); btn.disabled = true;
-    try { await api('/api/events/' + e.slug + '/register', {method: 'POST', body: {team: $('#team') ? $('#team').value : '', note: $('#note').value, answers: MTCForms.read(e.form, 'rq')}}); toast('Registered. An admin will confirm your place.'); load(); }
+    const tc = tv && tv.uses ? readTeamChoice() : null;
+    if (tv && tv.uses && !tc) { toast('Pick how you play: make a team, join one, or the last option.', true); btn.disabled = false; return; }
+    try { const r = await api('/api/events/' + e.slug + '/register', {method: 'POST', body: {...(tc || {team: $('#team') ? $('#team').value : ''}), note: $('#note').value, answers: MTCForms.read(e.form, 'rq')}});
+      toast({ 'team-made': 'Registered, and your team is made. Copy the invite link for your teammates.', 'team-pending': 'Registered. Your team waits for an admin to approve it.', joined: 'Registered and in the team!', requested: 'Registered. Your request went to the captain.' }[r.team] || 'Registered. An admin will confirm your place.');
+      if (inviteCode()) history.replaceState(null, '', location.pathname + '?slug=' + encodeURIComponent(e.slug));
+      load(); }
     catch (x) { toast(x.message, true); btn.disabled = false; }
   };
 }
