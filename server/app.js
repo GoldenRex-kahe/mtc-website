@@ -409,6 +409,9 @@ function eventFields(b, prev = {}) {
     teamEditHours: b.teamEditHours !== undefined ? int(b.teamEditHours, 0, 720, 0) : (prev.teamEditHours || 0),
     teamRequests: b.teamRequests !== undefined ? !!b.teamRequests : prev.teamRequests !== false,
     teamSoloLabel: b.teamSoloLabel !== undefined ? str(b.teamSoloLabel, 16, '') : (prev.teamSoloLabel || ''),
+    // auto-whitelist on the Minecraft server: '' off, 'approved' confirmed players, 'all' everyone registered (waiting too); plus extra names
+    autoWhitelist: b.autoWhitelist !== undefined ? (['approved', 'all'].includes(b.autoWhitelist) ? b.autoWhitelist : '') : (prev.autoWhitelist || ''),
+    wlExtra: b.wlExtra !== undefined ? [...new Set(String(Array.isArray(b.wlExtra) ? b.wlExtra.join('\n') : b.wlExtra).split(/[\n,]+/).map(s => s.trim()).filter(s => /^[.*]?[A-Za-z0-9_ ]{2,20}$/.test(s)))].slice(0, 300) : (prev.wlExtra || []),
     prize: str(b.prize, 120, prev.prize || ''), summary: str(b.summary, 600, prev.summary || ''),
     rules: str(b.rules, 8000, prev.rules || ''), notes: str(b.notes, 1500, prev.notes || ''),
     serverInfo: str(b.serverInfo, 300, prev.serverInfo || ''),
@@ -2222,7 +2225,7 @@ const community = require('./community')({ on, routes, D, store, cfg, err, str, 
   evById, evBy, mcOf, edOf, yt, sortEvents, publicCreators, MC_WORDS, isMcText, isMcStream, logErr, esc, playerCard, saveImage, serverStatusOf, sessionOf, gatewayState: () => gateway.state });
 community.NO_LOG.forEach(k => NO_LOG.add(k));
 // the Minecraft plugin that opens and closes the event server (server/plugin.js)
-const serverPlugin = require('./plugin')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams, alertStaff });
+const serverPlugin = require('./plugin')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams, alertStaff, mcOf });
 serverPlugin.NO_LOG.forEach(k => NO_LOG.add(k));
 // ---- live Google Sheets of registrations and join applications (like a Google Form connected to a sheet)
 const SHEETS = () => (D().settings.sheets = D().settings.sheets || {});

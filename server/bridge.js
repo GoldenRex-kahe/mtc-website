@@ -111,6 +111,7 @@ module.exports = function install(x) {
     for (const e of Array.isArray(body.events) ? body.events.slice(0, 200) : []) {
       if (!e || typeof e !== 'object') continue;
       if (e.t === 'inv') { noteSnapshot(e); continue; }
+      if (e.t === 'denied') { try { hooks.denied(e); } catch {} continue; }
       if (!b.enabled || !b.channel) continue;
       const p = clean(e.p).slice(0, 32);
       if (e.t === 'chat') { const m = clean(e.m).slice(0, 1900); if (m) enqueue({ content: m }, p, head(p, e.uuid)); }

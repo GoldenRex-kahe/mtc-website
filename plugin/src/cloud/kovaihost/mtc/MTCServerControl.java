@@ -67,6 +67,10 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     private volatile long closesAt, opensAt;
     private volatile int day;
     private volatile boolean listedOnce, sendingRestore, greeted;
+    // auto-whitelist from the website (players registered for the event), Java and Bedrock, kept in whitelist-cache.json
+    private volatile boolean wlOn;
+    private volatile String wlVer = "", wlMsg = "";
+    private volatile Set<String> wlJava = new HashSet<>(), wlBed = new HashSet<>(), wlAny = new HashSet<>();
     private volatile long lastOk;
     private volatile String lastError;
     private boolean warnedNoKey;
@@ -88,6 +92,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         getConfig().options().copyDefaults(true); saveConfig();   // new settings (backup, boss bar) appear in an older config.yml
         backup = new DriveBackup(this);
         backup.applyPendingRestore();   // a restore asked for on the website: swap the worlds now, before Minecraft loads them (load: STARTUP)
+        loadWhitelistCache();           // so the whitelist works from the first second, even before the website answers
         bridge = new ChatBridge(this); inv = new InvSnapshots(this);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(bridge, this);
@@ -143,7 +148,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
             int staff = 0; for (Player p : online) if (bypass(p)) staff++;
             String url = site() + "/api/plugin/state?event=" + enc(getConfig().getString("event", "").trim())
                     + "&players=" + online.size() + "&max=" + Bukkit.getMaxPlayers() + "&staff=" + staff
-                    + "&mc=" + enc(Bukkit.getName() + " " + Bukkit.getBukkitVersion()) + "&v=" + enc(getDescription().getVersion()) + backup.statusQuery();
+                    + "&mc=" + enc(Bukkit.getName() + " " + Bukkit.getBukkitVersion()) + "&v=" + enc(getDescription().getVersion()) + backup.statusQuery() + "&wlv=" + enc(wlVer);
             HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10))
                     .header("Authorization", "Bearer " + key).header("User-Agent", "MTCServerControl/" + getDescription().getVersion()).GET().build();
             HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
@@ -179,6 +184,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         known = true; lastOk = System.currentTimeMillis(); lastError = null;
         applyBackupFromWebsite(j);
         bridge.apply(j);
+        applyWhitelist(j);
         if (!greeted) { greeted = true; connectedLine(); }
         applyTeams(managed && j.has("teams") && j.get("teams").isJsonObject() ? j.getAsJsonObject("teams") : null);
         JsonElement tb = j.get("tab");
@@ -298,6 +304,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         row("Key", key.isEmpty() ? BAD + "\u2718 missing " + A + "(Admin > Events > Server control)" : OK + "\u2714 set");
         row("Event", ev.isEmpty() ? W + "follows the live event" : Y + ev);
         row("Teams", getConfig().getBoolean("teams.enabled", true) ? OK + "\u2714 tab + chat prefixes" : A + "off");
+        row("Whitelist", wlOn ? OK + "\u2714 from the website: " + wlCount() + " players (Java + Bedrock)" + (Bukkit.hasWhitelist() ? A + " · vanilla /whitelist is on too, that's fine" : "") : A + "off (turn on per event on the website)");
         row("Chat", A + "Discord bridge is set on the website");
         row("Inventory", getConfig().getBoolean("inventory.enabled", true) ? OK + "\u2714 snapshots on death, leave, every " + getConfig().getInt("inventory.auto-minutes", 5) + " min" : A + "off");
         row("Backups", backup.linked() ? OK + "\u2714 Google Drive linked" : A + "settings come from the website");
@@ -426,9 +433,67 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
 
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onLogin(PlayerLoginEvent e) {
+        Player p = e.getPlayer();
+        // players on the website's list get in even if the vanilla /whitelist is on (Bedrock players are usually stuck there)
+        if (e.getResult() == PlayerLoginEvent.Result.KICK_WHITELIST && wlOn && onList(p)) e.allow();
         if (e.getResult() != PlayerLoginEvent.Result.ALLOWED) return;
-        if (known && managed && !open && !bypass(e.getPlayer()))
-            e.disallow(PlayerLoginEvent.Result.KICK_OTHER, deny.isEmpty() ? "The server is closed." : deny);
+        if (known && managed && !open && !bypass(p)) { e.disallow(PlayerLoginEvent.Result.KICK_OTHER, deny.isEmpty() ? "The server is closed." : deny); return; }
+        if (wlOn && !bypass(p) && !onList(p)) {
+            e.disallow(PlayerLoginEvent.Result.KICK_WHITELIST, (wlMsg.isEmpty() ? "You are not on the list for this event." : wlMsg).replace("{name}", p.getName()));
+            getLogger().info(p.getName() + " is not on the website's list for this event, turned away.");
+            JsonObject d = new JsonObject(); d.addProperty("t", "denied"); d.addProperty("p", p.getName()); d.addProperty("uuid", p.getUniqueId().toString()); d.addProperty("bedrock", isBedrock(p));
+            bridge.send(d);   // the admins see it on the website with an ALLOW button
+        }
+    }
+
+    // ------------------------------------------------------------------ auto-whitelist
+    /** Bedrock players come through Geyser/Floodgate: their UUID starts with zeros, and their name usually with "." */
+    private boolean isBedrock(Player p) {
+        String bp = getConfig().getString("teams.bedrock-prefix", ".");
+        return p.getUniqueId().getMostSignificantBits() == 0L || (bp != null && !bp.isEmpty() && p.getName().startsWith(bp));
+    }
+    /** matched by name (no UUID lookups), so Java and Bedrock both work; spaces in gamertags become "_" like Floodgate does */
+    boolean onList(Player p) {
+        String n = norm(p.getName()).replace(' ', '_');
+        return isBedrock(p) ? wlBed.contains(n) || wlAny.contains(n) : wlJava.contains(n) || wlAny.contains(n);
+    }
+    private void setList(JsonArray players) {
+        Set<String> j = new HashSet<>(), b = new HashSet<>(), a = new HashSet<>();
+        for (JsonElement x : players) {
+            if (!x.isJsonObject()) continue;
+            JsonObject o = x.getAsJsonObject(); String n = str(o, "n").toLowerCase(Locale.ROOT).replace(' ', '_'), ed = str(o, "ed");
+            if (n.isEmpty()) continue;
+            if ("java".equals(ed)) j.add(n); else if ("bedrock".equals(ed)) b.add(n); else a.add(n);
+        }
+        wlJava = j; wlBed = b; wlAny = a;
+    }
+    private int wlCount() { return wlJava.size() + wlBed.size() + wlAny.size(); }
+    private void applyWhitelist(JsonObject j) {
+        JsonElement w = j.get("whitelist");
+        JsonObject o = w != null && w.isJsonObject() ? w.getAsJsonObject() : null;
+        boolean on = o != null && bool(o, "on");
+        if (!on) { if (wlOn) { getLogger().info("Auto-whitelist is off now (turned off on the website)."); wlOn = false; saveWhitelistCache(null); } return; }
+        boolean changed = !wlOn;
+        wlMsg = str(o, "msg");
+        if (o.has("players") && o.get("players").isJsonArray()) { setList(o.getAsJsonArray("players")); wlVer = str(o, "v"); changed = true; saveWhitelistCache(o); }
+        wlOn = true;
+        if (!changed) return;
+        getLogger().info("Auto-whitelist from the website: " + wlCount() + " players (" + wlJava.size() + " Java, " + wlBed.size() + " Bedrock, " + wlAny.size() + " either).");
+        for (Player p : new ArrayList<>(Bukkit.getOnlinePlayers()))   // someone taken off the list (rejected, removed) leaves the server
+            if (!bypass(p) && !onList(p)) p.kickPlayer((wlMsg.isEmpty() ? "You are not on the list for this event." : wlMsg).replace("{name}", p.getName()));
+    }
+    private java.io.File wlFile() { return new java.io.File(getDataFolder(), "whitelist-cache.json"); }
+    private void saveWhitelistCache(JsonObject o) {
+        try { if (o == null) { wlFile().delete(); return; } getDataFolder().mkdirs(); java.nio.file.Files.write(wlFile().toPath(), o.toString().getBytes(StandardCharsets.UTF_8)); }
+        catch (Exception ex) { getLogger().warning("Could not save whitelist-cache.json: " + ex.getMessage()); }
+    }
+    private void loadWhitelistCache() {
+        try {
+            if (!wlFile().exists()) return;
+            JsonObject o = JsonParser.parseString(new String(java.nio.file.Files.readAllBytes(wlFile().toPath()), StandardCharsets.UTF_8)).getAsJsonObject();
+            if (!bool(o, "on") || !o.has("players")) return;
+            setList(o.getAsJsonArray("players")); wlVer = str(o, "v"); wlMsg = str(o, "msg"); wlOn = true;
+        } catch (Exception ex) { getLogger().warning("Could not read whitelist-cache.json: " + ex.getMessage()); }
     }
 
     @EventHandler(priority = EventPriority.HIGH)
@@ -475,6 +540,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 if (!managed) { s.sendMessage(ChatColor.GRAY + " No live or upcoming event: the server is left open."); return true; }
                 s.sendMessage(ChatColor.GRAY + " Event: " + ChatColor.YELLOW + eventTitle + (hours.isEmpty() ? "" : ChatColor.GRAY + "  hours " + ChatColor.WHITE + hours));
                 s.sendMessage(ChatColor.GRAY + " State: " + (open ? ChatColor.GREEN + "OPEN" : ChatColor.RED + "CLOSED") + ChatColor.GRAY + " (" + why + ")");
+                s.sendMessage(ChatColor.GRAY + " Whitelist: " + (wlOn ? ChatColor.GREEN + "on, " + wlCount() + " players from the website" : ChatColor.WHITE + "off"));
                 s.sendMessage(ChatColor.GRAY + " Teams: " + ChatColor.WHITE + new HashSet<>(teamOf.values()).size() + ChatColor.GRAY + " teams, "
                         + ChatColor.WHITE + teamOf.size() + ChatColor.GRAY + " players from the website" + (getConfig().getBoolean("teams.enabled", true) ? "" : ChatColor.RED + " (off in config.yml)"));
                 if (open && closesAt > 0) s.sendMessage(ChatColor.GRAY + " Closes at " + ChatColor.WHITE + CLOCK.format(Instant.ofEpochMilli(closesAt)));

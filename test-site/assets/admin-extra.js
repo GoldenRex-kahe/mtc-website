@@ -538,6 +538,14 @@
       ${seen ? `<p class="small">Last check-in: <b>${ago < 90 ? ago + ' seconds ago' : esc(fmt(seen.at))}</b> · ${seen.players}/${seen.max} players${seen.mc ? ' · ' + esc(seen.mc) : ''}${seen.slug ? ' · event <code>' + esc(seen.slug) + '</code>' : ''}</p>` : ''}
       ${seen && seen.backup && seen.backup.mode ? (() => { const b = seen.backup, sz = n => n >= 1073741824 ? (n / 1073741824).toFixed(2) + ' GB' : (n / 1048576).toFixed(1) + ' MB';
         return `<p class="small">Google Drive backups: ${b.mode === 'off' ? '<b>off</b> <span class="soft">(backup.enabled in the plugin config)</span>' : b.mode === 'unlinked' ? '<b>not linked</b> <span class="soft">(sign in to Google in Admin → Backups)</span>' : '<b>on</b>'}${b.busy ? ' · <b>backing up now…</b>' : ''}${b.okAt ? ` · last good backup <b>${esc(fmt(new Date(b.okAt).toISOString()))}</b> (${sz(b.size)})` : ''}${b.error ? ` · <span class="err">last try failed: ${esc(b.error)}</span>` : ''}</p>`; })() : ''}
+      ${d.whitelist ? `<div class="card" style="background:#0d0804;margin:12px 0"><div class="row" style="align-items:center"><b style="flex:1">🛡️ AUTO-WHITELIST · ${esc(d.whitelist.title)}</b><span class="badge ${d.whitelist.on ? 'live' : 'withdrawn'}">${d.whitelist.on ? 'ON · ' + d.whitelist.count + ' PLAYERS' : 'OFF'}</span></div>
+        <p class="soft small" style="margin:6px 0">Only players registered for this event can join (Java and Bedrock, matched by their Minecraft name), plus staff. Players taken off the list are kicked.</p>
+        <div class="row" style="gap:6px">${[['', 'OFF'], ['approved', 'CONFIRMED ONLY'], ['all', 'EVERYONE REGISTERED']].map(([k, l]) => `<button class="btn sm ${d.whitelist.mode === k ? '' : 'grey'}" data-wlm="${k}">${l}</button>`).join('')}</div>
+        ${d.denied && d.denied.length ? `<p class="small" style="margin:12px 0 4px"><b>Tried to join but not on the list</b> <span class="soft">(a Bedrock player whose name is different on the website shows up here: press ALLOW)</span></p>
+          ${d.denied.map(x => `<div class="row" style="gap:6px;align-items:center;padding:4px 0;border-top:1px solid #2a1d12"><span style="flex:1"><b>${esc(x.name)}</b> <span class="soft small">${x.bedrock ? 'Bedrock' : 'Java'} · ${esc(fmt(x.at))}${x.count > 1 ? ' · ' + x.count + ' tries' : ''}</span></span>
+            <button class="btn green sm" data-wla="${esc(x.name)}">ALLOW</button><button class="btn grey sm" data-wld="${esc(x.name)}">HIDE</button></div>`).join('')}` : ''}
+        ${d.whitelist.extra.length ? `<p class="small soft" style="margin:10px 0 0">Also allowed: ${d.whitelist.extra.map(n => `<span class="badge" style="margin:2px">${esc(n)} <button class="wb-link" data-wlr="${esc(n)}" title="Remove" style="color:inherit">✕</button></span>`).join('')}</p>` : ''}
+        <p class="soft small" style="margin:8px 0 0">Needs plugin 1.5.0. Add more names in the event's settings (Also allow).</p></div>` : ''}
       ${st.managed ? `<div class="card" style="background:#0d0804;margin:12px 0">
         <div class="row"><b style="flex:1">${esc(st.event.title)}</b><span class="badge ${st.open ? 'live' : 'rejected'}">${st.open ? 'OPEN' : 'CLOSED'}</span></div>
         <p class="soft small" style="margin:6px 0">${esc(WHY[st.why] || st.why)}${st.hours ? ' · daily hours ' + esc(st.hours) : ''}</p>
@@ -560,6 +568,11 @@
           <div class="sc-step"><b>5</b><div><h4>Bedrock players</h4><p>In Geyser's <code>config.yml</code> set <code>passthrough-motd: true</code> so Bedrock shows the same MOTD.</p></div></div>
         </div></details>
     </div>`;
+    const wlGo = body => api('/api/admin/events/' + d.whitelist.eventId + '/whitelist', { method: 'POST', body }).then(() => serverControl(box)).catch(x => toast(x.message, true));
+    box.querySelectorAll('[data-wlm]').forEach(b => b.onclick = () => wlGo({ mode: b.dataset.wlm }).then(() => toast(b.dataset.wlm ? 'Auto-whitelist on. The server uses it within 15 seconds.' : 'Auto-whitelist off.')));
+    box.querySelectorAll('[data-wla]').forEach(b => b.onclick = () => wlGo({ add: b.dataset.wla }).then(() => toast(b.dataset.wla + ' can join now (within 15 seconds).')));
+    box.querySelectorAll('[data-wld]').forEach(b => b.onclick = () => wlGo({ dismiss: b.dataset.wld }));
+    box.querySelectorAll('[data-wlr]').forEach(b => b.onclick = () => { if (confirm('Remove ' + b.dataset.wlr + ' from the extra names?')) wlGo({ remove: b.dataset.wlr }); });
     box.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => {
       if (b.dataset.v === 'closed' && !confirm('Close the server now? Everyone except staff is kicked within a few seconds.')) return;
       api('/api/admin/events/' + b.dataset.sc + '/server-control', { method: 'PUT', body: { control: b.dataset.v } })

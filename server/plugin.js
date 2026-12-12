@@ -6,9 +6,9 @@ const crypto = require('crypto');
 const fs = require('fs'), path = require('path');
 
 module.exports = function install(x) {
-  const { on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams, alertStaff = () => {} } = x;
+  const { on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams, alertStaff = () => {}, mcOf = () => ({}) } = x;
   const S = () => D().settings;
-  const hooks = { extra: () => ({}), offline: () => {} };   // filled in by the chat bridge (server/bridge.js)
+  const hooks = { extra: () => ({}), offline: () => {}, denied: () => {} };   // filled in by the chat bridge (server/bridge.js)
   const P = () => (S().plugin = S().plugin || {});
   const JAR = path.join(__dirname, '..', 'plugin', 'MTCServerControl.jar');
   if (!P().key) { P().key = crypto.randomBytes(24).toString('base64url'); store.save(); }
@@ -77,6 +77,34 @@ module.exports = function install(x) {
       closedForStaff: '§eThe server is now closed for players. §7You are staff, so you can stay.', now: new Date().toISOString() };
   }
 
+  // ---- auto-whitelist: only players registered on the website can join (Java and Bedrock), checked by the plugin itself,
+  // so Bedrock players (Geyser / Floodgate) need no UUID lookups and no /fwhitelist
+  const wlName = (n, bedrock) => { let s = String(n || '').trim().replace(/^[.*]/, ''); if (bedrock) s = s.replace(/ /g, '_'); return s.toLowerCase(); };
+  function whitelistOf(e) {
+    if (!e || !e.autoWhitelist) return null;
+    const regs = D().registrations.filter(r => r.eventId === e.id && (r.status === 'approved' || (e.autoWhitelist === 'all' && r.status === 'pending')));
+    const players = [];
+    for (const r of regs) {
+      const m = mcOf(r.userId, r.username) || {}, name = m.mc || r.mc, ed = m.mc ? m.edition : r.mcEdition;
+      if (!name) continue;
+      const bedrock = ed === 'bedrock';
+      players.push({ n: wlName(name, bedrock), ed: bedrock ? 'bedrock' : ed === 'java' ? 'java' : 'any' });
+    }
+    for (const n of e.wlExtra || []) players.push({ n: wlName(n, /^[.*]/.test(n) || / /.test(n)), ed: 'any' });
+    players.sort((a, b) => (a.ed + a.n).localeCompare(b.ed + b.n));
+    const v = crypto.createHash('sha1').update(JSON.stringify(players) + (e.title || '')).digest('hex').slice(0, 12);
+    return { on: true, v, players, msg: `§6§lMTC EVENTS\n\n§cYou are not on the list for §e${clean(e.title).slice(0, 40)}§c.\n\n§fRegister on the website, or ask an admin.\n§7Your name: §f{name}\n\n§8${(cfg.publicUrl || '').replace(/^https?:\/\//, '')}` };
+  }
+  const DEN = () => (P().denied = P().denied || []);
+  function noteDenied(e) {   // the plugin turned someone away: show it to the admins with an ALLOW button
+    const name = clean(e.p).slice(0, 40); if (!name) return;
+    const l = DEN(), old = l.find(x => x.name.toLowerCase() === name.toLowerCase());
+    if (old) { old.at = new Date().toISOString(); old.count = (old.count || 1) + 1; old.uuid = String(e.uuid || old.uuid || ''); }
+    else l.unshift({ name, uuid: String(e.uuid || ''), bedrock: !!e.bedrock, at: new Date().toISOString(), count: 1, slug: String(e.slug || '') });
+    l.sort((a, b) => b.at.localeCompare(a.at)); P().denied = l.slice(0, 30);
+  }
+  hooks.denied = noteDenied;
+
   // ---- the plugin's question (needs the plugin key)
   function pluginAuth(req) {
     const got = Buffer.from(String(req.headers.authorization || '').replace(/^Bearer\s+/i, '')), want = Buffer.from(P().key);
@@ -89,20 +117,34 @@ module.exports = function install(x) {
       backup: { mode: q('bk').slice(0, 10), okAt: +q('bkok') || 0, size: +q('bksize') || 0, error: q('bkerr').slice(0, 200), busy: q('bkbusy') === '1', progress: q('bkprog').slice(0, 80), linked: q('bklinked') === '1', name: q('bkname').slice(0, 200) }, disk: +q('disk') || 0 };
     expireCmds(); onCheckIn(P().seen);
     // backups: the schedule, the Drive sign-in + folder, and buttons pressed on the website
-    return { ...stateOf(pickEvent(q('event'))), ...hooks.extra(), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, uuid: c.uuid, snap: c.snap, name: c.name, by: c.by })) };
+    const ev0 = pickEvent(q('event')), wl = whitelistOf(ev0);
+    const whitelist = wl ? { on: true, v: wl.v, msg: wl.msg, ...(q('wlv') === wl.v ? {} : { players: wl.players }) } : { on: false };
+    return { ...stateOf(ev0), whitelist, ...hooks.extra(), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, uuid: c.uuid, snap: c.snap, name: c.name, by: c.by })) };
   });
 
   // ---- admin
   on('GET', '/api/admin/plugin', async (req, res, p, url) => {
     needAdmin(req);
     const seen = P().seen || null, slug = seen && seen.slug, e = pickEvent(slug);
-    return { key: P().key, seen, connected: !!(seen && Date.now() - new Date(seen.at) < 90e3), jar: fs.existsSync(JAR),
+    const wl = whitelistOf(e);
+    return { whitelist: e ? { eventId: e.id, title: e.title, on: !!e.autoWhitelist, mode: e.autoWhitelist || '', count: wl ? wl.players.length : 0, extra: e.wlExtra || [] } : null, denied: DEN().slice(0, 15),
+      key: P().key, seen, connected: !!(seen && Date.now() - new Date(seen.at) < 90e3), jar: fs.existsSync(JAR),
       state: stateOf(e), events: D().events.filter(x => x.status !== 'draft').map(x => ({ id: x.id, title: x.title, status: x.status, control: x.serverControl || 'auto', hours: x.hoursFrom && x.hoursTo ? `${hm(x.hoursFrom)} - ${hm(x.hoursTo)}` : '' })) };
   });
   on('PUT', '/api/admin/events/:id/server-control', async (req, res, p) => {
     needAdmin(req); const e = evById(p.id); if (!e) throw err(404, 'Event not found.');
     const b = await readBody(req); if (!['auto', 'open', 'closed'].includes(b.control)) throw err(400, 'Pick auto, open or closed.');
     e.serverControl = b.control; store.save(); return { ok: true, state: stateOf(e) };
+  });
+  // ALLOW on a turned-away player, or edit the extra names; also turn auto-whitelist on/off from the card
+  on('POST', '/api/admin/events/:id/whitelist', async (req, res, p) => {
+    needAdmin(req); const e = evById(p.id); if (!e) throw err(404, 'Event not found.');
+    const b = await readBody(req);
+    if (b.mode !== undefined) e.autoWhitelist = ['approved', 'all'].includes(b.mode) ? b.mode : '';
+    if (b.add) { const n = clean(b.add).slice(0, 40); if (!/^[.*]?[A-Za-z0-9_ ]{2,20}$/.test(n)) throw err(400, 'That is not a Minecraft name.'); e.wlExtra = [...new Set([...(e.wlExtra || []), n])].slice(0, 300); P().denied = DEN().filter(x => x.name.toLowerCase() !== n.toLowerCase()); }
+    if (b.remove) e.wlExtra = (e.wlExtra || []).filter(x => x !== b.remove);
+    if (b.dismiss) P().denied = DEN().filter(x => x.name !== b.dismiss);
+    store.save(); return { ok: true };
   });
   on('POST', '/api/admin/plugin/new-key', async req => {
     needAdmin(req); P().key = crypto.randomBytes(24).toString('base64url'); store.save(); return { ok: true, key: P().key };
