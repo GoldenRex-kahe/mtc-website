@@ -943,43 +943,59 @@
 
 
   /* ---- LIVE: the Minecraft server right now (players, moderation, event controls, game settings, health, console) ---- */
-  async function liveControl(box) {
+  async function liveControl(box, view = 'overview') {
     wbCss();
     if (!document.getElementById('lv-css')) document.head.insertAdjacentHTML('beforeend', `<style id="lv-css">
-      .lv-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.lv-stat{background:#0d0804;border:3px solid #000;padding:10px 12px}.lv-stat b{display:block;font:20px var(--display)}.lv-stat span{font-size:12px;color:var(--soft)}
+      .lv-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}@media(min-width:1180px){.lv-grid{grid-template-columns:repeat(6,minmax(0,1fr))}}@media(max-width:520px){.lv-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+      .lv-rules{display:grid;grid-template-columns:minmax(130px,200px) 1fr;gap:10px 14px;align-items:center}.lv-seg{display:flex;flex-wrap:wrap;gap:6px}
+      .lv-form{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}.lv-form label{margin:0;font-size:13px}.lv-form input,.lv-form select{margin-top:4px;width:100%}@media(max-width:700px){.lv-form{grid-template-columns:1fr 1fr}.lv-form label[style]{grid-column:1/-1!important}}
+      .lv-when{border-color:var(--accent,#f7931e)}.lv-stat{background:#0d0804;border:3px solid #000;padding:10px 12px}.lv-stat b{display:block;font:16px/1.4 var(--display);white-space:nowrap}.lv-stat b small{font-size:10px;color:var(--soft)}.lv-stat span{font-size:12px;color:var(--soft)}
       .lv-btns{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}.lv-pl{display:grid;grid-template-columns:40px minmax(0,1fr) auto;gap:10px;align-items:center;padding:8px 0;border-top:1px solid #2a1d12}
-      .lv-pl img{width:40px;height:40px;border:2px solid #000;image-rendering:pixelated}.lv-pl .acts{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end}.lv-pl .acts .btn{padding:4px 8px;font-size:9px}
+      .lv-pl img{width:40px;height:40px;border:2px solid #000;image-rendering:pixelated}.lv-pl .acts{display:flex;gap:6px;align-items:center;justify-content:flex-end}.lv-pl .acts select{max-width:170px;padding:6px 8px}.lv-pl .acts .btn{padding:6px 10px;font-size:9px}
       .lv-con{background:#000;border:2px solid #333;height:320px;overflow:auto;font:12px/1.5 ui-monospace,Consolas,monospace;padding:8px;white-space:pre-wrap;color:#cfc}
-      .lv-tag{font-size:11px;padding:1px 6px;border:1px solid #3a2a1a;background:#1f150c;margin-left:4px}
-      @media(max-width:640px){.lv-pl{grid-template-columns:40px 1fr}.lv-pl .acts{grid-column:1/-1;justify-content:flex-start}}
+      .lv-tag{font-size:11px;padding:1px 6px;border:1px solid #3a2a1a;background:#1f150c;margin-left:4px;white-space:nowrap}.lv-tag.ice{color:#8fd3ff;border-color:#2c5a73}.lv-tag.mute{color:#ffb14a}.lv-tag.rec{color:#ff6b5a;border-color:#7a2a22}.lv-tag.off{color:var(--soft)}
+      @media(max-width:640px){.lv-pl{grid-template-columns:40px minmax(0,1fr)}.lv-pl .acts{grid-column:1/-1;justify-content:flex-start}.lv-stat b{white-space:normal}.lv-stat b small{display:block}}
+      .lv-pl>div{min-width:0;overflow-wrap:anywhere}
     </style>`);
     const tl = iso => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
     box.innerHTML = `<div class="card accent"><div class="row"><h2 style="margin:0;flex:1">LIVE SERVER</h2><span class="badge" id="lv_badge">…</span></div>
         <p class="soft small" id="lv_ver"></p><div class="lv-grid" id="lv_health"></div><div id="lv_chart" style="margin-top:10px"></div></div>
       <div class="card"><div class="row"><h2 style="margin:0;flex:1">PLAYERS ONLINE</h2><span class="soft small" id="lv_count"></span></div><div id="lv_players"></div>
         <div class="lv-btns" style="margin-top:10px"><button class="btn grey sm" data-all="tpspawn">ALL TO SPAWN</button><button class="btn grey sm" data-all="heal">HEAL ALL</button><button class="btn grey sm" data-all="gm:SURVIVAL">ALL SURVIVAL</button><button class="btn grey sm" data-all="unfreezeall">UNFREEZE ALL</button></div></div>
+      <div class="card lv-when"><div class="row" style="align-items:center;gap:14px"><h2 style="margin:0">WHEN</h2>
+          <label class="check" style="margin:0"><input type="radio" name="lv_when" value="now" checked> Right now</label>
+          <label class="check" style="margin:0"><input type="radio" name="lv_when" value="at" id="lv_later"> At a time:</label>
+          <input type="datetime-local" id="lv_at" aria-label="When" style="max-width:240px"></div>
+        <p class="soft small" style="margin:6px 0 0">Every button on this page (countdown, game rules, border, broadcasts...) happens right now, or at the time you pick here.</p>
+        <div id="lv_sched" style="margin-top:8px"></div></div>
       <div class="card"><h2>EVENT CONTROLS</h2><p class="soft small" id="lv_ev"></p>
-        <div class="row" style="align-items:center;gap:8px"><input type="number" id="lv_cd" value="10" min="3" max="60" style="width:80px" aria-label="Seconds"> seconds <input type="text" id="lv_cdt" placeholder="The event starts in" maxlength="60" style="max-width:260px"><button class="btn green" data-do="countdown">▶ START COUNTDOWN</button></div>
+        <div class="row" style="align-items:center;gap:8px"><input type="number" id="lv_cd" value="10" min="3" max="60" style="width:80px" aria-label="Seconds"> seconds <input type="text" id="lv_cdt" placeholder="The event starts in" maxlength="60" style="max-width:260px"><button class="btn green" data-do="countdown">START COUNTDOWN</button></div>
         <p class="soft small">Everyone (not staff) is frozen during the countdown, then GO!</p>
-        <div class="lv-btns"><button class="btn sm" data-do="pause">⏸ PAUSE EVENT</button><button class="btn green sm" data-do="resume">▶ RESUME</button><button class="btn grey sm" data-do="tpall">TELEPORT ALL TO "all" SPOT</button><button class="btn grey sm" data-do="tpteams">TELEPORT EACH TEAM TO ITS SPOT</button></div>
+        <div class="lv-btns"><button class="btn sm" data-do="pause">PAUSE EVENT</button><button class="btn green sm" data-do="resume">RESUME</button><button class="btn grey sm" data-do="tpall">TELEPORT ALL TO "all" SPOT</button><button class="btn grey sm" data-do="tpteams">TELEPORT EACH TEAM TO ITS SPOT</button></div>
         <div id="lv_spots"></div></div>
-      <div class="card"><h2>GAME SETTINGS</h2>
-        <label class="check"><input type="checkbox" id="lv_later"> Do it later, at <input type="datetime-local" id="lv_at" style="max-width:220px;display:inline-block"></label>
-        <div class="lv-btns"><b style="width:120px">PvP</b><button class="btn sm" data-rule="pvp:true">ON</button><button class="btn grey sm" data-rule="pvp:false">OFF</button></div>
-        <div class="lv-btns"><b style="width:120px">Keep inventory</b><button class="btn sm" data-rule="keepInventory:true">ON</button><button class="btn grey sm" data-rule="keepInventory:false">OFF</button></div>
-        <div class="lv-btns"><b style="width:120px">Day / night cycle</b><button class="btn sm" data-rule="doDaylightCycle:true">ON</button><button class="btn grey sm" data-rule="doDaylightCycle:false">OFF</button></div>
-        <div class="lv-btns"><b style="width:120px">Weather cycle</b><button class="btn sm" data-rule="doWeatherCycle:true">ON</button><button class="btn grey sm" data-rule="doWeatherCycle:false">OFF</button></div>
-        <div class="lv-btns"><b style="width:120px">Mob griefing</b><button class="btn sm" data-rule="mobGriefing:true">ON</button><button class="btn grey sm" data-rule="mobGriefing:false">OFF</button></div>
-        <div class="lv-btns"><b style="width:120px">Time</b>${['day', 'noon', 'night', 'midnight'].map(t => `<button class="btn grey sm" data-time="${t}">${t.toUpperCase()}</button>`).join('')}</div>
-        <div class="lv-btns"><b style="width:120px">Weather</b>${['clear', 'rain', 'thunder'].map(t => `<button class="btn grey sm" data-weather="${t}">${t.toUpperCase()}</button>`).join('')}</div>
-        <h3 style="margin-top:16px">WORLD BORDER</h3>
-        <div class="row" style="gap:8px;align-items:center">Size <input type="number" id="lv_bs" value="1000" min="1" style="width:110px"> blocks, over <input type="number" id="lv_bt" value="0" min="0" style="width:90px"> minutes (0 = now), centre X <input type="number" id="lv_bx" style="width:90px"> Z <input type="number" id="lv_bz" style="width:90px"><button class="btn sm" data-do="border">SET BORDER</button></div>
-        <h3 style="margin-top:16px">BROADCAST</h3>
-        <div class="row" style="gap:8px;align-items:center"><select id="lv_bk" style="max-width:150px"><option value="chat">Chat</option><option value="title">Big title</option><option value="actionbar">Action bar</option></select>
-          <input type="text" id="lv_btx" placeholder="Message (&amp;c &amp;e &amp;l colours work)" maxlength="200" style="flex:1;min-width:200px"><input type="text" id="lv_bsub" placeholder="Small line (titles)" maxlength="100" style="max-width:200px"><button class="btn sm" data-do="broadcast">SEND</button></div>
-        <h3 style="margin-top:16px">SCHEDULED</h3><div id="lv_sched"></div></div>
+      <div class="card"><h2>GAME RULES</h2><div class="lv-rules">
+          <b>PvP</b><div class="lv-seg"><button class="btn green sm" data-rule="pvp:true">ON</button><button class="btn grey sm" data-rule="pvp:false">OFF</button></div>
+          <b>Keep inventory</b><div class="lv-seg"><button class="btn green sm" data-rule="keepInventory:true">ON</button><button class="btn grey sm" data-rule="keepInventory:false">OFF</button></div>
+          <b>Day / night cycle</b><div class="lv-seg"><button class="btn green sm" data-rule="doDaylightCycle:true">ON</button><button class="btn grey sm" data-rule="doDaylightCycle:false">OFF</button></div>
+          <b>Weather cycle</b><div class="lv-seg"><button class="btn green sm" data-rule="doWeatherCycle:true">ON</button><button class="btn grey sm" data-rule="doWeatherCycle:false">OFF</button></div>
+          <b>Mob griefing</b><div class="lv-seg"><button class="btn green sm" data-rule="mobGriefing:true">ON</button><button class="btn grey sm" data-rule="mobGriefing:false">OFF</button></div>
+          <b>Time</b><div class="lv-seg">${['day', 'noon', 'night', 'midnight'].map(t => `<button class="btn grey sm" data-time="${t}">${t.toUpperCase()}</button>`).join('')}</div>
+          <b>Weather</b><div class="lv-seg">${['clear', 'rain', 'thunder'].map(t => `<button class="btn grey sm" data-weather="${t}">${t.toUpperCase()}</button>`).join('')}</div>
+        </div></div>
+      <div class="card"><h2>WORLD BORDER</h2>
+        <div class="lv-form"><label>Size (blocks)<input type="number" id="lv_bs" value="1000" min="1"></label><label>Shrink over (minutes, 0 = now)<input type="number" id="lv_bt" value="0" min="0"></label>
+          <label>Centre X <span class="soft">(optional)</span><input type="number" id="lv_bx"></label><label>Centre Z <span class="soft">(optional)</span><input type="number" id="lv_bz"></label></div>
+        <button class="btn sm" data-do="border" style="margin-top:8px">SET BORDER</button>
+        <h2 style="margin-top:22px">BROADCAST</h2>
+        <div class="lv-form"><label>Where<select id="lv_bk"><option value="chat">Chat</option><option value="title">Big title</option><option value="actionbar">Action bar</option></select></label>
+          <label style="grid-column:span 2">Message <span class="soft">(&amp;c &amp;e &amp;l colours work)</span><input type="text" id="lv_btx" maxlength="200"></label><label>Small line <span class="soft">(titles)</span><input type="text" id="lv_bsub" maxlength="100"></label></div>
+        <button class="btn sm" data-do="broadcast" style="margin-top:8px">SEND</button></div>
       <div class="card"><h2>BANS, MUTES & REPORTS</h2><div id="lv_reports"></div>
-        <div class="row" style="gap:8px;align-items:center;margin-top:10px"><input type="text" id="lv_pn" placeholder="Minecraft name" maxlength="20" style="max-width:180px"><input type="number" id="lv_pm" placeholder="Minutes (0 = for ever)" style="width:170px"><input type="text" id="lv_pr" placeholder="Reason" maxlength="200" style="flex:1;min-width:160px"><button class="btn red sm" data-pun="ban">BAN</button><button class="btn grey sm" data-pun="mute">MUTE</button></div>
+        <h3 style="margin-top:18px">BAN OR MUTE SOMEONE</h3>
+        <div class="lv-form"><label>Minecraft name<input type="text" id="lv_pn" maxlength="20" placeholder=".Bedrock_Name works too"></label><label>Minutes <span class="soft">(0 = for ever)</span><input type="number" id="lv_pm" min="0" value="0"></label>
+          <label style="grid-column:span 2">Reason <span class="soft">(they see it)</span><input type="text" id="lv_pr" maxlength="200"></label></div>
+        <div class="row" style="margin-top:8px"><button class="btn red sm" data-pun="ban">BAN</button><button class="btn grey sm" data-pun="mute">MUTE</button></div>
+        <h3 style="margin-top:18px">BANNED AND MUTED</h3>
         <div id="lv_bans"></div></div>
       <div class="card"><h2>RESTARTS</h2><p class="soft small">The plugin warns players (10, 5, 2, 1 minutes, then a countdown), saves and stops the server at these times (India time). In <b>Pterodactyl → Schedules</b>, add a schedule with a <b>Power: Start</b> task 2 minutes after each time, so the server comes back.</p>
         <div class="row" style="gap:8px"><input type="text" id="lv_rs" placeholder="05:00, 17:00" style="max-width:220px"><button class="btn sm" id="lv_rsave">SAVE</button></div></div>
@@ -990,6 +1006,7 @@
     let d = null;
     const go = (type, args, label) => {
       const later = q('#lv_later').checked && q('#lv_at').value;
+      if (q('#lv_later').checked && !q('#lv_at').value) { toast('Pick the time in WHEN first.', true); return Promise.resolve(); }
       return api('/api/admin/live/action', { method: 'POST', body: { type, args, label, at: later ? new Date(q('#lv_at').value).toISOString() : undefined } })
         .then(r => { toast(r.scheduled ? 'Scheduled for ' + tl(r.scheduled.at) + '.' : 'Sent. The server does it in a moment.'); refresh(); }).catch(x => toast(x.message, true));
     };
@@ -997,31 +1014,44 @@
       return `<div class="small soft">${label}</div><svg viewBox="0 0 ${w} ${h}" preserveAspectRatio="none" style="width:100%;height:60px;background:#0d0804;border:2px solid #000"><polyline fill="none" stroke="${color}" stroke-width="2" points="${pts}"/></svg>`; };
     async function refresh() {
       if (!document.body.contains(box)) return;
-      try { d = await api('/api/admin/live' + (q('#lv_cbox').open ? '?console=1' : '')); } catch (x) { q('#lv_badge').textContent = 'ERROR'; return; }
+      try { d = await api('/api/admin/live' + (view === 'console' ? '?console=1' : '')); } catch (x) { q('#lv_badge').textContent = 'ERROR'; return; }
       q('#lv_badge').className = 'badge ' + (d.connected ? 'live' : 'withdrawn'); q('#lv_badge').textContent = d.connected ? 'CONNECTED' : 'OFFLINE';
+      const mini = q('#lv_mini'); if (mini) mini.innerHTML = d.connected ? `<span style="color:#7fdc6c">●</span> Server connected · ${d.players.length} online${d.perf && d.perf.tps ? ' · TPS ' + d.perf.tps : ''}` : '<span class="err">● The Minecraft server is offline or needs plugin 1.6.0</span>';
       q('#lv_ver').innerHTML = `Plugin <b>${esc(d.plugin.version || '?')}</b> on the server · newest <b>${esc(d.plugin.site)}</b>${d.plugin.updateReady ? ` · <span style="color:#9fe39f">${esc(d.plugin.updateReady)} downloaded, used after the next restart</span>` : d.plugin.version && d.plugin.version !== d.plugin.site ? ' · the server downloads the update by itself (plugin 1.6.0+)' : ''}${d.connected ? '' : ' · <span class="err">the server is offline or has an older plugin (needs 1.6.0)</span>'}`;
       const p = d.perf || {}, tpsC = !p.tps ? '' : p.tps >= 18 ? '#9fe39f' : p.tps >= 15 ? '#ffd27a' : '#ff9a8a';
       q('#lv_health').innerHTML = d.perf ? `<div class="lv-stat"><b style="color:${tpsC}">${p.tps || '?'}</b><span>TPS (20 is perfect)</span></div><div class="lv-stat"><b>${p.mspt || '?'}</b><span>ms per tick</span></div>
-        <div class="lv-stat"><b>${Math.round(p.ram)} / ${Math.round(p.ramMax)}</b><span>memory MB</span></div><div class="lv-stat"><b>${d.players.length}</b><span>players</span></div><div class="lv-stat"><b>${p.ents}</b><span>entities</span></div><div class="lv-stat"><b>${p.chunks}</b><span>loaded chunks</span></div>` : '<p class="soft">No data yet.</p>';
+        <div class="lv-stat"><b>${(p.ram / 1024).toFixed(1)}<small> / ${(p.ramMax / 1024).toFixed(1)} GB</small></b><span>memory</span></div><div class="lv-stat"><b>${d.players.length}</b><span>players</span></div><div class="lv-stat"><b>${p.ents}</b><span>entities</span></div><div class="lv-stat"><b>${p.chunks}</b><span>loaded chunks</span></div>` : '<p class="soft">No data yet.</p>';
       q('#lv_chart').innerHTML = spark(d.history.map(h => h.tps), 20, '#9fe39f', 'TPS, last hours') + spark(d.history.map(h => h.online), Math.max(5, ...d.history.map(h => h.online)), '#f7931e', 'Players');
       q('#lv_count').textContent = d.players.length + ' online';
       q('#lv_players').innerHTML = d.players.length ? d.players.map(pl => `<div class="lv-pl"><img src="/api/head/${encodeURIComponent(pl.n)}.png?u=${encodeURIComponent(pl.u)}" alt="">
-          <div><b>${esc(pl.n)}</b><span class="lv-tag">${pl.be ? 'Bedrock' : 'Java'}</span>${pl.team ? `<span class="lv-tag">${esc(pl.team)}</span>` : ''}${pl.staff ? '<span class="lv-tag">staff</span>' : ''}${pl.registered ? '' : '<span class="lv-tag" title="Not registered for the live event">not registered</span>'}${pl.frozen ? '<span class="lv-tag">🧊 frozen</span>' : ''}${pl.muted ? '<span class="lv-tag">🔇 muted</span>' : ''}${pl.rec ? '<span class="lv-tag" style="color:#ff6b5a">● REC</span>' : ''}
-            <div class="soft small">${esc(pl.w)} ${pl.x} ${pl.y} ${pl.z} · ❤ ${pl.hp} · 🍗 ${pl.food} · ${pl.ping} ms · ${esc(pl.gm.toLowerCase())}</div></div>
-          <div class="acts"><button class="btn grey sm" data-pa="msg" data-n="${esc(pl.n)}">MSG</button><button class="btn grey sm" data-pa="${pl.frozen ? 'unfreeze' : 'freeze'}" data-n="${esc(pl.n)}">${pl.frozen ? 'UNFREEZE' : 'FREEZE'}</button>
-            <button class="btn grey sm" data-pa="tpspawn" data-n="${esc(pl.n)}">SPAWN</button><button class="btn grey sm" data-pa="${pl.gm === 'SPECTATOR' ? 'survival' : 'spectator'}" data-n="${esc(pl.n)}">${pl.gm === 'SPECTATOR' ? 'SURVIVAL' : 'SPECTATOR'}</button>
-            <button class="btn grey sm" data-pa="kick" data-n="${esc(pl.n)}">KICK</button><button class="btn grey sm" data-pa="mute" data-n="${esc(pl.n)}">MUTE</button><button class="btn red sm" data-pa="ban" data-n="${esc(pl.n)}" data-u="${esc(pl.u)}">BAN</button></div></div>`).join('') : '<p class="soft">Nobody online.</p>';
+          <div><b>${esc(pl.n)}</b><span class="lv-tag">${pl.be ? 'Bedrock' : 'Java'}</span>${pl.team ? `<span class="lv-tag">${esc(pl.team)}</span>` : ''}${pl.staff ? '<span class="lv-tag">staff</span>' : ''}${pl.registered ? '' : '<span class="lv-tag off" title="Not registered for the live event">not registered</span>'}${pl.frozen ? '<span class="lv-tag ice">FROZEN</span>' : ''}${pl.muted ? '<span class="lv-tag mute">MUTED</span>' : ''}${pl.rec ? '<span class="lv-tag rec">● REC</span>' : ''}
+            <div class="soft small">${esc(pl.w)} · ${pl.x} ${pl.y} ${pl.z} · health ${pl.hp} · food ${pl.food} · ${pl.ping} ms · ${esc(pl.gm.toLowerCase())}</div></div>
+          <div class="acts"><button class="btn grey sm" data-pa="${pl.frozen ? 'unfreeze' : 'freeze'}" data-n="${esc(pl.n)}">${pl.frozen ? 'UNFREEZE' : 'FREEZE'}</button>
+            <select data-pact data-n="${esc(pl.n)}" data-u="${esc(pl.u)}" aria-label="More for ${esc(pl.n)}"><option value="">More…</option><option value="msg">Send a message</option><option value="tpspawn">Send to spawn</option>
+              <option value="${pl.gm === 'SPECTATOR' ? 'survival' : 'spectator'}">${pl.gm === 'SPECTATOR' ? 'Back to survival' : 'Spectator mode'}</option><option value="kick">Kick</option><option value="${pl.muted ? 'unmute' : 'mute'}">${pl.muted ? 'Unmute' : 'Mute'}</option><option value="ban">Ban</option></select></div></div>`).join('') : '<p class="soft">Nobody online.</p>';
       const sp = d.event ? Object.entries(d.event.spots || {}) : [];
       q('#lv_ev').innerHTML = d.event ? `Event: <b>${esc(d.event.title)}</b> (${esc(d.event.status)})` : 'No live event.';
       q('#lv_spots').innerHTML = `<p class="small"><b>Teleport spots</b> <span class="soft">— stand on a spot in game and type <code>/mtcserver spot all</code> or <code>/mtcserver spot &lt;team name&gt;</code></span></p>${sp.map(([k, v]) => `<div class="row" style="gap:6px;align-items:center"><span style="flex:1"><b>${esc(k)}</b> <span class="soft small">${esc(v)}</span></span><button class="btn grey sm" data-spdel="${esc(k)}">REMOVE</button></div>`).join('') || '<p class="soft small">None yet.</p>'}`;
-      q('#lv_sched').innerHTML = d.schedule.length ? d.schedule.map(s => `<div class="row" style="gap:6px;align-items:center;padding:4px 0"><span style="flex:1"><b>${esc(tl(s.at))}</b> · ${esc(s.label)} <span class="soft small">by ${esc(s.by)}</span></span><button class="btn grey sm" data-scdel="${esc(s.id)}">CANCEL</button></div>`).join('') : '<p class="soft small">Nothing scheduled. Tick "Do it later" above, then press any button.</p>';
-      q('#lv_reports').innerHTML = d.reports.length ? `<p class="small"><b>🚩 Reports</b></p>${d.reports.map(r => `<div class="row" style="gap:6px;align-items:center;padding:4px 0;border-top:1px solid #2a1d12"><span style="flex:1"><b>${esc(r.from)}</b> → <b>${esc(r.target)}</b>: ${esc(r.reason)} <span class="soft small">${esc(tl(r.at))}${r.loc ? ' · ' + esc(r.loc) : ''}</span></span><button class="btn grey sm" data-rdone="${esc(r.id)}">DONE</button></div>`).join('')}` : '<p class="soft small">No open reports. Players can type <code>/report &lt;player&gt; &lt;what happened&gt;</code>.</p>';
-      q('#lv_bans').innerHTML = (d.bans.length || d.mutes.length) ? [...d.bans.map(b => ['ban', b]), ...d.mutes.map(b => ['mute', b])].map(([k, b]) => `<div class="row" style="gap:6px;align-items:center;padding:4px 0;border-top:1px solid #2a1d12"><span style="flex:1">${k === 'ban' ? '⛔' : '🔇'} <b>${esc(b.name)}</b> <span class="soft small">${b.until ? 'until ' + esc(tl(b.until)) : 'for ever'} · by ${esc(b.by)}${b.reason ? ' · ' + esc(b.reason) : ''}</span></span><button class="btn grey sm" data-unp="${k}" data-n="${esc(b.name)}">UN${k.toUpperCase()}</button></div>`).join('') : '<p class="soft small" style="margin-top:8px">Nobody banned or muted.</p>';
+      q('#lv_sched').innerHTML = d.schedule.length ? '<b class="small">Scheduled</b>' + d.schedule.map(s => `<div class="row" style="gap:6px;align-items:center;padding:4px 0"><span style="flex:1"><b>${esc(tl(s.at))}</b> · ${esc(s.label)} <span class="soft small">by ${esc(s.by)}</span></span><button class="btn grey sm" data-scdel="${esc(s.id)}">CANCEL</button></div>`).join('') : '<p class="soft small">Nothing scheduled.</p>';
+      q('#lv_reports').innerHTML = d.reports.length ? `<p class="small"><b>Reports</b></p>${d.reports.map(r => `<div class="row" style="gap:6px;align-items:center;padding:4px 0;border-top:1px solid #2a1d12"><span style="flex:1"><b>${esc(r.from)}</b> → <b>${esc(r.target)}</b>: ${esc(r.reason)} <span class="soft small">${esc(tl(r.at))}${r.loc ? ' · ' + esc(r.loc) : ''}</span></span><button class="btn grey sm" data-rdone="${esc(r.id)}">DONE</button></div>`).join('')}` : '<p class="soft small">No open reports. Players can type <code>/report &lt;player&gt; &lt;what happened&gt;</code>.</p>';
+      q('#lv_bans').innerHTML = (d.bans.length || d.mutes.length) ? [...d.bans.map(b => ['ban', b]), ...d.mutes.map(b => ['mute', b])].map(([k, b]) => `<div class="row" style="gap:6px;align-items:center;padding:4px 0;border-top:1px solid #2a1d12"><span style="flex:1"><span class="lv-tag ${k === 'ban' ? 'rec' : 'mute'}" style="margin:0 6px 0 0">${k.toUpperCase()}</span><b>${esc(b.name)}</b> <span class="soft small">${b.until ? 'until ' + esc(tl(b.until)) : 'for ever'} · by ${esc(b.by)}${b.reason ? ' · ' + esc(b.reason) : ''}</span></span><button class="btn grey sm" data-unp="${k}" data-n="${esc(b.name)}">UN${k.toUpperCase()}</button></div>`).join('') : '<p class="soft small">Nobody banned or muted.</p>';
       if (document.activeElement !== q('#lv_rs')) q('#lv_rs').value = (d.restarts || []).join(', ');
       q('#lv_allowed').textContent = 'Allowed: ' + d.allowed.join(', ') + ' (change live.allowed-commands in the plugin config.yml).';
       if (d.console) { const c = q('#lv_con'), atEnd = c.scrollTop + c.clientHeight >= c.scrollHeight - 20; c.textContent = d.console.join('\n'); if (atEnd) c.scrollTop = c.scrollHeight; }
       q('#lv_results').innerHTML = [...d.pending.map(a => `<p class="small soft">⏳ ${esc(a.label)} (by ${esc(a.by)})…</p>`), ...d.results.slice(0, 10).map(r => `<p class="small ${r.ok ? '' : 'err'}">${r.ok ? '✓' : '✗'} ${esc(tl(r.at))} · ${esc(r.label)} (by ${esc(r.by)}): ${esc(r.msg)}</p>`)].join('') || '<p class="soft small">Nothing yet.</p>';
     }
+    const playerAct = (pa, n, u) => {
+        if (pa === 'msg') { const t = prompt('Message to ' + n); if (t) go('msg', { name: n, text: t }, 'Message ' + n); return; }
+      if (pa === 'freeze' || pa === 'unfreeze') return go('freeze', { name: n, on: pa === 'freeze' }, (pa === 'freeze' ? 'Freeze ' : 'Unfreeze ') + n);
+      if (pa === 'tpspawn') return go('tpspawn', { name: n }, n + ' to spawn');
+      if (pa === 'spectator' || pa === 'survival') return go('gm', { name: n, mode: pa.toUpperCase() }, n + ' ' + pa);
+      if (pa === 'kick') { const r = prompt('Kick ' + n + '? Reason (optional):'); if (r !== null) go('kick', { name: n, reason: r ? '&cKicked by the staff: &f' + r : '' }, 'Kick ' + n); return; }
+      if (pa === 'mute' || pa === 'ban') { const m = prompt(`${pa === 'ban' ? 'Ban' : 'Mute'} ${n} for how many minutes? (0 = for ever)`, pa === 'ban' ? '1440' : '30'); if (m === null) return; const r = prompt('Reason (optional):') || '';
+        api('/api/admin/live/punish', { method: 'POST', body: { kind: pa, name: n, uuid: u || '', minutes: +m || 0, reason: r } }).then(() => { toast(pa === 'ban' ? n + ' is banned.' : n + ' is muted.'); refresh(); }).catch(x => toast(x.message, true)); return; }
+      
+      if (pa === 'unmute') return api('/api/admin/live/unpunish', { method: 'POST', body: { kind: 'mute', name: n } }).then(() => { toast(n + ' can chat again.'); refresh(); }).catch(x => toast(x.message, true));
+    };
+    box.onchange = ev => { const s = ev.target.closest('select[data-pact]'); if (!s || !s.value) return; const v = s.value; s.value = ''; playerAct(v, s.dataset.n, s.dataset.u); };
     box.onclick = ev => {
       const b = ev.target.closest('button'); if (!b || !box.contains(b)) return;
       const ds = b.dataset;
@@ -1036,16 +1066,7 @@
       if (ds.rule) { const [r, v] = ds.rule.split(':'); return go('rule', { rule: r, value: v }, `${r} ${v === 'true' ? 'on' : 'off'}`); }
       if (ds.time) return go('time', { value: ds.time }, 'Time: ' + ds.time);
       if (ds.weather) return go('weather', { value: ds.weather }, 'Weather: ' + ds.weather);
-      if (ds.pa) {
-        const n = ds.n;
-        if (ds.pa === 'msg') { const t = prompt('Message to ' + n); if (t) go('msg', { name: n, text: t }, 'Message ' + n); return; }
-        if (ds.pa === 'freeze' || ds.pa === 'unfreeze') return go('freeze', { name: n, on: ds.pa === 'freeze' }, (ds.pa === 'freeze' ? 'Freeze ' : 'Unfreeze ') + n);
-        if (ds.pa === 'tpspawn') return go('tpspawn', { name: n }, n + ' to spawn');
-        if (ds.pa === 'spectator' || ds.pa === 'survival') return go('gm', { name: n, mode: ds.pa.toUpperCase() }, n + ' ' + ds.pa);
-        if (ds.pa === 'kick') { const r = prompt('Kick ' + n + '? Reason (optional):'); if (r !== null) go('kick', { name: n, reason: r ? '&cKicked by the staff: &f' + r : '' }, 'Kick ' + n); return; }
-        if (ds.pa === 'mute' || ds.pa === 'ban') { const m = prompt(`${ds.pa === 'ban' ? 'Ban' : 'Mute'} ${n} for how many minutes? (0 = for ever)`, ds.pa === 'ban' ? '1440' : '30'); if (m === null) return; const r = prompt('Reason (optional):') || '';
-          api('/api/admin/live/punish', { method: 'POST', body: { kind: ds.pa, name: n, uuid: ds.u || '', minutes: +m || 0, reason: r } }).then(() => { toast(ds.pa === 'ban' ? n + ' is banned.' : n + ' is muted.'); refresh(); }).catch(x => toast(x.message, true)); return; }
-      }
+      if (ds.pa) return playerAct(ds.pa, ds.n, ds.u);
       if (ds.pun) return api('/api/admin/live/punish', { method: 'POST', body: { kind: ds.pun, name: q('#lv_pn').value, minutes: +q('#lv_pm').value || 0, reason: q('#lv_pr').value } }).then(() => { toast('Saved.'); q('#lv_pn').value = ''; refresh(); }).catch(x => toast(x.message, true));
       if (ds.unp) return api('/api/admin/live/unpunish', { method: 'POST', body: { kind: ds.unp, name: ds.n } }).then(() => { toast('Removed.'); refresh(); }).catch(x => toast(x.message, true));
       if (ds.rdone) return api('/api/admin/live/report-done', { method: 'POST', body: { id: ds.rdone } }).then(refresh);
@@ -1055,10 +1076,40 @@
       if (b.id === 'lv_run') { const c = q('#lv_cmd').value.trim(); if (!c) return; go('cmd', { command: c }, '/' + c.replace(/^\//, '')).then(() => { q('#lv_cmd').value = ''; }); }
     };
     q('#lv_cmd').onkeydown = e => { if (e.key === 'Enter') q('#lv_run').click(); };
-    q('#lv_cbox').ontoggle = () => refresh();
+    // each sub-tab shows its own cards: health + players / event + world / moderation / restarts + console; RECENT on all
+    const VIEW = ['overview', 'overview', 'event', 'event', 'event', 'event', 'moderation', 'console', 'console', '*'];
+    [...box.children].forEach((c, i) => { c.hidden = !(VIEW[i] === '*' || VIEW[i] === view); });
+    q('#lv_cbox').open = view === 'console';
+    if (view !== 'overview') box.insertAdjacentHTML('afterbegin', '<p class="soft small" id="lv_mini" style="margin:0 0 10px"></p>');
     await refresh();
     clearInterval(box._lv); box._lv = setInterval(() => { if (!document.body.contains(box)) return clearInterval(box._lv); refresh(); }, 3000);
   }
 
-  window.MTCX = { liveControl, answersPanel, teamsAdmin, chatBridge, inventories, worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
+
+  /* ---- MC SERVER: one tab, sub-tabs for everything about the Minecraft server ---- */
+  const MC_TABS = [['overview', 'OVERVIEW'], ['event', 'EVENT'], ['moderation', 'MODERATION'], ['setup', 'SERVER & WHITELIST'], ['chat', 'DISCORD CHAT'], ['inv', 'INVENTORIES'], ['backups', 'WORLD BACKUPS'], ['console', 'CONSOLE & RESTARTS']];
+  function mcServer(box, start) {
+    if (!document.getElementById('mc-css')) document.head.insertAdjacentHTML('beforeend', `<style id="mc-css">
+      .mc-sub{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 0 18px;padding:10px;background:#120c07;border:3px solid #000}
+      .mc-sub .btn{min-width:0;white-space:normal;line-height:1.4}
+      @media(max-width:640px){.mc-sub{display:grid;grid-template-columns:1fr 1fr}.mc-sub .btn{font-size:9px;padding:8px 6px}}
+    </style>`);
+    let cur = start; if (!cur) { try { cur = sessionStorage.getItem('mtcMcTab'); } catch {} }
+    if (!MC_TABS.some(t => t[0] === cur)) cur = 'overview';
+    box.innerHTML = `<div class="mc-sub" role="tablist" aria-label="Minecraft server">${MC_TABS.map(([k, l]) => `<button type="button" class="btn sm" role="tab" data-mc="${k}">${l}</button>`).join('')}</div><div id="mcView"></div>`;
+    const show = k => {
+      cur = k; try { sessionStorage.setItem('mtcMcTab', k); } catch {}
+      box.querySelectorAll('[data-mc]').forEach(b => { const on = b.dataset.mc === k; b.classList.toggle('grey', !on); b.setAttribute('aria-selected', on); });
+      const old = box.querySelector('#mcView'), v = document.createElement('div'); v.id = 'mcView'; old.replaceWith(v);   // the old view's timers stop by themselves
+      if (['overview', 'event', 'moderation', 'console'].includes(k)) return liveControl(v, k);
+      if (k === 'setup') return serverControl(v);
+      if (k === 'chat') return chatBridge(v);
+      if (k === 'inv') return inventories(v);
+      if (k === 'backups') return worldBackups(v);
+    };
+    box.querySelectorAll('[data-mc]').forEach(b => b.onclick = () => show(b.dataset.mc));
+    show(cur);
+  }
+
+  window.MTCX = { mcServer, liveControl, answersPanel, teamsAdmin, chatBridge, inventories, worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
 })();
