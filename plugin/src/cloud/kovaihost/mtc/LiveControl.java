@@ -308,6 +308,7 @@ final class LiveControl implements Listener {
         if (!(s instanceof Player)) { s.sendMessage("Players only."); return; }
         Player p = (Player) s;
         if (a.length < 2) { p.sendMessage(MTCServerControl.P + ChatColor.GRAY + "/report <player> <what happened>"); return; }
+        if (a[0].equalsIgnoreCase(p.getName())) { p.sendMessage(MTCServerControl.P + ChatColor.RED + "You cannot report yourself."); return; }
         long last = reportAt.getOrDefault(p.getUniqueId(), 0L); if (System.currentTimeMillis() - last < 60_000) { p.sendMessage(MTCServerControl.P + ChatColor.RED + "Wait a minute before the next report."); return; }
         reportAt.put(p.getUniqueId(), System.currentTimeMillis());
         Location l = p.getLocation();

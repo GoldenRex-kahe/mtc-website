@@ -1,5 +1,5 @@
 name: MTCServerControl
-version: 1.6.2
+version: 1.6.3
 main: cloud.kovaihost.mtc.MTCServerControl
 api-version: '1.18'
 # loads before the worlds, so a restore from the website can swap the world folders first

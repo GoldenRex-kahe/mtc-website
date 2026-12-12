@@ -103,7 +103,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(bridge, this);
         getServer().getPluginManager().registerEvents(inv, this);
-        Objects.requireNonNull(getCommand("mtcserver")).setTabCompleter(this);
+        for (String c : new String[]{"mtcserver", "report", "rec"}) if (getCommand(c) != null) Objects.requireNonNull(getCommand(c)).setTabCompleter(this);
         start();
         banner();
     }
@@ -591,9 +591,18 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
 
     @Override
     public List<String> onTabComplete(CommandSender s, Command cmd, String alias, String[] args) {
-        List<String> out = new ArrayList<>();
-        String[] opts = args.length == 1 ? new String[]{"status", "refresh", "reload", "backup", "inv", "spot"} : args.length == 2 && args[0].equalsIgnoreCase("backup") ? new String[]{"now", "link", "unlink", "status"} : new String[0];
-        for (String o : opts) if (o.startsWith(args[args.length - 1].toLowerCase(Locale.ROOT))) out.add(o);
+        List<String> out = new ArrayList<>(), opts = new ArrayList<>();
+        String c = cmd.getName().toLowerCase(Locale.ROOT), last = args.length == 0 ? "" : args[args.length - 1].toLowerCase(Locale.ROOT);
+        if (c.equals("report")) {   // /report <player> <what happened>: online players (not yourself), then nothing
+            if (args.length == 1) for (Player p : Bukkit.getOnlinePlayers()) if (p != s) opts.add(p.getName());
+        } else if (c.equals("rec")) {
+            return out;
+        } else if (args.length == 1) opts.addAll(Arrays.asList("status", "refresh", "reload", "backup", "inv", "spot"));
+        else if (args.length == 2 && args[0].equalsIgnoreCase("backup")) opts.addAll(Arrays.asList("now", "link", "unlink", "status"));
+        else if (args.length == 2 && args[0].equalsIgnoreCase("inv")) for (Player p : Bukkit.getOnlinePlayers()) opts.add(p.getName());
+        else if (args.length == 3 && args[0].equalsIgnoreCase("inv")) opts.add("restore");
+        else if (args.length == 2 && args[0].equalsIgnoreCase("spot")) { opts.add("all"); opts.addAll(new TreeSet<>(teamNames.values())); }
+        for (String o : opts) if (o.toLowerCase(Locale.ROOT).startsWith(last)) out.add(o);
         return out;
     }
 
