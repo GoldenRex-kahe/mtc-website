@@ -7,8 +7,8 @@
   const path = location.pathname.replace(/\/index\.html$/, '/');
   const home = path === '/';
   const LINKS = [['home', 'Home', '/'], ['events', 'Events', '/#events'], ['team', 'Team', '/#team'], ['creators', 'Creators', '/#creators'],
-    ['showcase', 'Showcase', '/#showcase'], ['leaderboard', 'Leaderboard', '/leaderboard.html'], ['community', 'Community', '/community.html'], ['about', 'About', '/#about']];
-  const pageKey = { '/event.html': 'events', '/account.html': 'account', '/admin.html': 'admin', '/leaderboard.html': 'leaderboard', '/community.html': 'community' }[path] || '';
+    ['showcase', 'Showcase', '/#showcase'], ['leaderboard', 'Leaderboard', '/leaderboard.html'], ['players', 'Player stats', '/player.html'], ['community', 'Community', '/community.html'], ['about', 'About', '/#about']];
+  const pageKey = { '/event.html': 'events', '/account.html': 'account', '/admin.html': 'admin', '/leaderboard.html': 'leaderboard', '/player.html': 'players', '/community.html': 'community' }[path] || '';
 
   el.className = 'mtcnav' + (home ? ' clear' : '');
   el.setAttribute('aria-label', 'Site');

@@ -411,6 +411,7 @@ function eventFields(b, prev = {}) {
     teamSoloLabel: b.teamSoloLabel !== undefined ? str(b.teamSoloLabel, 16, '') : (prev.teamSoloLabel || ''),
     // auto-whitelist on the Minecraft server: '' off, 'approved' confirmed players, 'all' everyone registered (waiting too); plus extra names
     autoWhitelist: b.autoWhitelist !== undefined ? (['approved', 'all'].includes(b.autoWhitelist) ? b.autoWhitelist : '') : (prev.autoWhitelist || ''),
+    lbPoints: b.lbPoints && typeof b.lbPoints === 'object' ? Object.fromEntries(['hour', 'kill', 'death', 'mob', 'adv', 'diamond', 'mined', 'placed', 'km'].filter(k => b.lbPoints[k] !== undefined && b.lbPoints[k] !== '').map(k => [k, Math.max(-1000, Math.min(1000, +b.lbPoints[k] || 0))])) : (prev.lbPoints || undefined),
     wlExtra: b.wlExtra !== undefined ? [...new Set(String(Array.isArray(b.wlExtra) ? b.wlExtra.join('\n') : b.wlExtra).split(/[\n,]+/).map(s => s.trim()).filter(s => /^[.*]?[A-Za-z0-9_ ]{2,20}$/.test(s)))].slice(0, 300) : (prev.wlExtra || []),
     prize: str(b.prize, 120, prev.prize || ''), summary: str(b.summary, 600, prev.summary || ''),
     rules: str(b.rules, 8000, prev.rules || ''), notes: str(b.notes, 1500, prev.notes || ''),
@@ -2270,7 +2271,7 @@ const bridge = require('./bridge')({ on, D, store, cfg, err, readBody, needAdmin
   pluginAuth: serverPlugin.pluginAuth, addCommand: serverPlugin.addCommand, pluginSeen: serverPlugin.pluginSeen, hooks: serverPlugin.hooks });
 bridge.NO_LOG.forEach(k => NO_LOG.add(k));
 // live server control: players, moderation, event controls, game settings, stats, console, restarts, plugin auto-update (server/live.js)
-const liveCtl = require('./live')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, alertUser, logErr, pluginAuth: serverPlugin.pluginAuth, pluginSeen: serverPlugin.pluginSeen });
+const liveCtl = require('./live')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, alertUser, logErr, discord, pluginAuth: serverPlugin.pluginAuth, pluginSeen: serverPlugin.pluginSeen });
 liveCtl.NO_LOG.forEach(k => NO_LOG.add(k));
 // staff who can always join the Minecraft server: website admins (Discord admin roles) and the staff role, by the Minecraft name on their website account
 let staffMc = [];

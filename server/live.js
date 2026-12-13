@@ -8,7 +8,7 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
 module.exports = function install(x) {
-  const { on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, pluginAuth, pluginSeen, logErr, alertUser = () => {} } = x;
+  const { on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, pluginAuth, pluginSeen, logErr, alertUser = () => {}, discord } = x;
   const P = () => (D().settings.plugin = D().settings.plugin || {});
   const L = () => (P().live = P().live || {});
   const now = () => new Date().toISOString();
@@ -79,6 +79,98 @@ module.exports = function install(x) {
     return jarInfo;
   }
 
+  // ------------------------------------------------------------------ game log: everything to a Discord channel (kept there for good), the recent part on the website
+  const GL = () => (L().gamelog = L().gamelog || { channel: '', types: [] });
+  const LOG_KINDS = { join: 'Join / leave', chat: 'Chat', cmd: 'Commands', container: 'Chests & containers (taken / put)', drop: 'Drops', pickup: 'Pickups', break: 'Blocks broken', place: 'Blocks placed', bucket: 'Lava / water buckets', fire: 'Fire', sign: 'Signs', gamemode: 'Game mode', death: 'Deaths' };
+  const GFILE = path.join(cfg.DATA, 'gamelog.json');
+  let glog = []; try { glog = JSON.parse(fs.readFileSync(GFILE, 'utf8')); } catch {}
+  let glDirty = false, glOut = [];
+  setInterval(() => { if (!glDirty) return; glDirty = false; try { fs.writeFileSync(GFILE + '.tmp', JSON.stringify(glog)); fs.renameSync(GFILE + '.tmp', GFILE); } catch (e) { logErr('game log', e); } }, 30e3).unref();
+  function noteLog(ev) {
+    const k = String(ev.k || ''); if (!LOG_KINDS[k]) return;
+    const row = { at: new Date(+ev.at || Date.now()).toISOString(), k, p: clean(ev.p).slice(0, 40), m: clean(ev.m).slice(0, 400), loc: clean(ev.loc).slice(0, 60) };
+    glog.push(row); if (glog.length > 3000) glog.splice(0, glog.length - 3000); glDirty = true;
+    if (GL().channel) { glOut.push(row); if (glOut.length > 5000) glOut.splice(0, glOut.length - 5000); }
+  }
+  const TAG = { join: 'JOIN', chat: 'CHAT', cmd: 'CMD', container: 'CHEST', drop: 'DROP', pickup: 'PICKUP', break: 'BREAK', place: 'PLACE', bucket: 'BUCKET', fire: 'FIRE', sign: 'SIGN', gamemode: 'MODE', death: 'DEATH' };
+  const md = s => String(s).replace(/([*_~`|>\\])/g, '\\$1');
+  let glBusy = false;
+  async function glFlush() {   // every 5 seconds: one message with the new lines (Discord keeps them for good)
+    if (glBusy || !glOut.length || !GL().channel || !discord) return; glBusy = true;
+    try {
+      const rows = glOut.splice(0, 60), parts = []; let cur = '';
+      for (const r of rows) {
+        const t = new Date(r.at).toLocaleTimeString('en-GB', { timeZone: IST, hour12: false });
+        const line = `\`${t}\` **${TAG[r.k]}** ${md(r.p)} ${md(r.m)}${r.loc && !['chat', 'cmd', 'join'].includes(r.k) ? ` · \`${r.loc}\`` : ''}`.slice(0, 600);
+        if ((cur + '\n' + line).length > 1900) { parts.push(cur); cur = line; } else cur = cur ? cur + '\n' + line : line;
+      }
+      if (cur) parts.push(cur);
+      const g = GL();
+      for (const content of parts) {
+        if (g.webhook) { try { await discord.webhook(g.webhook.id, g.webhook.token, { content, username: 'MTC Game Log', avatar_url: cfg.publicUrl + '/assets/favicon-192.png', allowed_mentions: { parse: [] } }); continue; } catch (e) { if (e.status === 404 || e.status === 401) { delete g.webhook; store.save(); } else if (e.status === 429) { glOut.unshift(...rows); break; } else throw e; } }
+        await discord.send(g.channel, { content, allowed_mentions: { parse: [] } });
+      }
+    } catch (e) { logErr('game log to Discord', e); } finally { glBusy = false; }
+  }
+  setInterval(() => glFlush().catch(() => {}), 5000).unref();
+  on('GET', '/api/admin/live/logs', async (req, res, p, url) => {
+    needAdmin(req); const q = low(url.searchParams.get('q') || ''), k = url.searchParams.get('k') || '';
+    const rows = []; for (let i = glog.length - 1; i >= 0 && rows.length < 400; i--) { const r = glog[i]; if (k && r.k !== k) continue; if (q && !low(r.p).includes(q) && !String(r.m).toLowerCase().includes(q) && !String(r.loc).toLowerCase().includes(q)) continue; rows.push(r); }
+    return { rows, kinds: LOG_KINDS, cfg: { channel: GL().channel, types: GL().types || [], webhook: !!GL().webhook }, total: glog.length };
+  });
+  on('PUT', '/api/admin/live/logcfg', async req => {
+    needAdmin(req); const b = await readBody(req), g = GL();
+    const ch = String(b.channel || '');
+    if (ch && ch !== g.channel) { if (!(await discord.channels()).some(c => c.id === ch)) throw err(400, 'That channel is not in the server.'); delete g.webhook;
+      try { const h = await discord.createWebhook(ch, 'MTC Game Log'); g.webhook = { id: h.id, token: h.token }; } catch { /* posts as the bot */ } }
+    g.channel = ch; g.types = (Array.isArray(b.types) ? b.types : []).filter(t => LOG_KINDS[t]);
+    store.save(); return { ok: true };
+  });
+
+  // ------------------------------------------------------------------ Minecraft statistics per player (their own game stats), and event points
+  const SFILE = path.join(cfg.DATA, 'mcstats.json');
+  let mcs = {}; try { mcs = JSON.parse(fs.readFileSync(SFILE, 'utf8')); } catch {}
+  let msDirty = false;
+  setInterval(() => { if (!msDirty) return; msDirty = false; try { fs.writeFileSync(SFILE + '.tmp', JSON.stringify(mcs)); fs.renameSync(SFILE + '.tmp', SFILE); } catch (e) { logErr('mc stats', e); } }, 60e3).unref();
+  const DIST = s => ((+s.walk || 0) + (+s.sprint || 0) + (+s.swim || 0) + (+s.fly || 0) + (+s.boat || 0) + (+s.horse || 0)) / 100000;   // km
+  function noteStats(list, e) {
+    const m = e && e.status === 'live' ? regsByName(e) : null;
+    for (const x of list) {
+      const n = low(x.n); if (!n || !x.s || typeof x.s !== 'object') continue;
+      const s = {}; for (const [k, v] of Object.entries(x.s)) if (typeof v === 'number' && isFinite(v)) s[k] = v;
+      const prev = mcs[n] || { first: now() };
+      mcs[n] = { name: clean(x.n).slice(0, 40), uuid: String(x.u || '').slice(0, 40), be: !!x.be, at: now(), first: prev.first, s };
+      msDirty = true;
+      const r = m && m.get(n); if (!r) continue;   // the live event: points are counted from when they first showed up in it
+      const st = statOf(r); if (!st.base) st.base = s; st.now = s; dirty = true;
+    }
+  }
+  const DEF_POINTS = { hour: 10, kill: 5, death: -2, mob: 1, adv: 3, diamond: 2, mined: 0, placed: 0, km: 1 };
+  const pointsOf = e => ({ ...DEF_POINTS, ...(e.lbPoints || {}) });
+  function eventScore(r, P) {
+    const st = r.stats || {}, b = st.base || null, c = st.now || null;
+    const d = k => b && c ? Math.max(0, (+c[k] || 0) - (+b[k] || 0)) : 0;
+    const v = {
+      hours: b ? d('play') / 72000 : (st.play || 0) / 3600, kills: b ? d('pkills') : st.kills || 0, deaths: b ? d('deaths') : st.deaths || 0,
+      mobs: d('mobs'), adv: d('adv'), diamonds: d('diamonds'), mined: d('mined'), placed: d('placed'), km: b && c ? Math.max(0, DIST(c) - DIST(b)) : 0 };
+    const parts = { play: v.hours * P.hour, kills: v.kills * P.kill, deaths: v.deaths * P.death, mobs: v.mobs * P.mob, adv: v.adv * P.adv, diamonds: v.diamonds * P.diamond, mined: v.mined * P.mined / 100, placed: v.placed * P.placed / 100, km: v.km * P.km };
+    const points = Math.round(Object.values(parts).reduce((a, x) => a + x, 0));
+    return { points, v, parts };
+  }
+  // public: one player's Minecraft statistics and the MTC events they played
+  on('GET', '/api/players/:name', async (req, res, p) => {
+    const n = low(p.name); const x = mcs[n];
+    const events = [];
+    for (const r of D().registrations) { if (r.status !== 'approved') continue; const mc = (mcOf(r.userId, r.username) || {}).mc || r.mc; if (!mc || low(mc) !== n) continue;
+      const e = evById(r.eventId); if (!e || e.status === 'draft') continue; const sc = r.stats ? eventScore(r, pointsOf(e)) : null;
+      events.push({ title: e.title, slug: e.slug, status: e.status, team: r.team || '', points: sc ? sc.points : null, hours: sc ? Math.round(sc.v.hours * 10) / 10 : null, kills: sc ? sc.v.kills : null, start: e.start || '' }); }
+    if (!x && !events.length) throw err(404, 'No Minecraft statistics for that player yet.');
+    events.sort((a, b) => String(b.start).localeCompare(String(a.start)));
+    return { name: x ? x.name : p.name, be: x ? x.be : false, uuid: x ? x.uuid : '', at: x ? x.at : '', first: x ? x.first : '', s: x ? x.s : null, dist: x ? Math.round(DIST(x.s) * 10) / 10 : 0, events,
+      online: Date.now() - live.at < 15e3 && live.players.some(pl => low(pl.n) === n) };
+  });
+  on('GET', '/api/players', async () => ({ players: Object.values(mcs).sort((a, b) => (+b.s.play || 0) - (+a.s.play || 0)).slice(0, 200).map(x => ({ name: x.name, be: x.be, play: Math.round((+x.s.play || 0) / 72000 * 10) / 10, at: x.at })) }));
+
   // ------------------------------------------------------------------ the plugin's call
   on('POST', '/api/plugin/live', async req => {
     pluginAuth(req);
@@ -108,9 +200,11 @@ module.exports = function install(x) {
     if (b.updateReady) live.updateReady = clean(b.updateReady).slice(0, 20);
     if (live.perf && live.updateReady && live.perf.v === live.updateReady) live.updateReady = '';   // the server runs it now
     if (Array.isArray(b.console)) { for (const l of b.console.slice(-300)) live.console.push(String(l).replace(/\u001b\[[0-9;]*m/g, '').slice(0, 500)); if (live.console.length > 400) live.console.splice(0, live.console.length - 400); }
+    if (Array.isArray(b.stats)) noteStats(b.stats.slice(0, 300), e);
     for (const a of Array.isArray(b.acks) ? b.acks.slice(0, 50) : []) { const i = queue.findIndex(q => q.id === a.id); if (i >= 0) { const [q] = queue.splice(i, 1); note(q, !!a.ok, a.msg); } }
-    for (const ev of Array.isArray(b.events) ? b.events.slice(0, 100) : []) {
+    for (const ev of Array.isArray(b.events) ? b.events.slice(0, 500) : []) {
       if (!ev || typeof ev !== 'object') continue;
+      if (ev.t === 'log') { noteLog(ev); continue; }
       if (ev.t === 'death' && e && e.status === 'live') {   // kills and deaths for the leaderboard
         const m = regsByName(e), v = m.get(low(ev.p)), k = ev.killer && m.get(low(ev.killer));
         if (v) { statOf(v).deaths++; dirty = true; } if (k && k !== v) { statOf(k).kills++; dirty = true; }
@@ -127,7 +221,7 @@ module.exports = function install(x) {
     }
     live.at = t; expire();
     const v = listsV(), j = jarNow();
-    const out = { ok: true, actions: queue.map(a => ({ id: a.id, type: a.type, args: a.args, by: a.by })), watchConsole: live.watchUntil > t,
+    const out = { logTypes: GL().types || [], ok: true, actions: queue.map(a => ({ id: a.id, type: a.type, args: a.args, by: a.by })), watchConsole: live.watchUntil > t,
       restarts: L().restarts || [], update: j.version ? { version: j.version, sha: j.sha } : null, spots: e ? e.spots || {} : {}, listsV: v };
     if (b.listsV !== v) out.lists = { appeal: MODCFG().appeal || '', bans: activeList(BANS()).map(x => ({ n: low(x.name), u: x.uuid || '', until: x.until || '', reason: x.reason || '', ips: x.ip ? x.ips || [] : [] })), mutes: activeList(MUTES()).map(x => ({ n: low(x.name), u: x.uuid || '', until: x.until || '', reason: x.reason || '' })) };
     return out;
@@ -251,22 +345,24 @@ module.exports = function install(x) {
   // ------------------------------------------------------------------ the event page: live leaderboard
   on('GET', '/api/events/:slug/leaderboard', async (req, res, p) => {
     const e = evBy(p.slug); if (!e || e.status === 'draft') throw err(404, 'Event not found.');
-    const regs = D().registrations.filter(r => r.eventId === e.id && r.status === 'approved' && r.stats);
-    const players = regs.map(r => ({ name: (mcOf(r.userId, r.username) || {}).mc || r.mc || r.name, team: r.team || '', kills: r.stats.kills || 0, deaths: r.stats.deaths || 0, play: Math.round((r.stats.play || 0) / 60) }))
-      .sort((a, b) => b.kills - a.kills || a.deaths - b.deaths || b.play - a.play);
-    const tm = new Map(); for (const pl of players) if (pl.team) { const t = tm.get(pl.team) || { team: pl.team, kills: 0, deaths: 0, play: 0, players: 0 }; t.kills += pl.kills; t.deaths += pl.deaths; t.play += pl.play; t.players++; tm.set(pl.team, t); }
+    const P = pointsOf(e), regs = D().registrations.filter(r => r.eventId === e.id && r.status === 'approved' && r.stats);
     const online = new Set(Date.now() - live.at < 15e3 ? live.players.map(x => low(x.n)) : []);
-    return { players: players.map(pl => ({ ...pl, online: online.has(low(pl.name)) })), teams: [...tm.values()].sort((a, b) => b.kills - a.kills || b.play - a.play), live: e.status === 'live' };
+    const players = regs.map(r => { const name = (mcOf(r.userId, r.username) || {}).mc || r.mc || r.name, sc = eventScore(r, P);
+      return { name, team: r.team || '', points: sc.points, kills: sc.v.kills, deaths: sc.v.deaths, mobs: sc.v.mobs, adv: sc.v.adv, diamonds: sc.v.diamonds, play: Math.round(sc.v.hours * 60), km: Math.round(sc.v.km * 10) / 10, online: online.has(low(name)) }; })
+      .sort((a, b) => b.points - a.points || b.kills - a.kills || b.play - a.play);
+    const tm = new Map(); for (const pl of players) if (pl.team) { const t = tm.get(pl.team) || { team: pl.team, points: 0, kills: 0, deaths: 0, play: 0, players: 0 }; t.points += pl.points; t.kills += pl.kills; t.deaths += pl.deaths; t.play += pl.play; t.players++; tm.set(pl.team, t); }
+    return { players, teams: [...tm.values()].sort((a, b) => b.points - a.points), live: e.status === 'live', rules: P };
   });
   // admin: put the leaderboard into the event results
   on('POST', '/api/admin/events/:id/results-from-stats', async (req, res, p) => {
     needAdmin(req); const e = evById(p.id); if (!e) throw err(404, 'Event not found.');
-    const b = await readBody(req), by = b.by === 'play' ? 'play' : 'kills', teams = !!b.teams;
+    const b = await readBody(req), by = ['play', 'kills'].includes(b.by) ? b.by : 'points', teams = !!b.teams;
     const regs = D().registrations.filter(r => r.eventId === e.id && r.status === 'approved' && r.stats);
-    let rows = regs.map(r => ({ name: (mcOf(r.userId, r.username) || {}).mc || r.mc || r.name, team: r.team || '', kills: r.stats.kills || 0, play: Math.round((r.stats.play || 0) / 60) }));
-    if (teams) { const tm = new Map(); for (const r of rows) if (r.team) { const t = tm.get(r.team) || { name: r.team, kills: 0, play: 0 }; t.kills += r.kills; t.play += r.play; tm.set(r.team, t); } rows = [...tm.values()]; }
+    const P = pointsOf(e);
+    let rows = regs.map(r => { const sc = eventScore(r, P); return { name: (mcOf(r.userId, r.username) || {}).mc || r.mc || r.name, team: r.team || '', points: sc.points, kills: sc.v.kills, play: Math.round(sc.v.hours * 60) }; });
+    if (teams) { const tm = new Map(); for (const r of rows) if (r.team) { const t = tm.get(r.team) || { name: r.team, points: 0, kills: 0, play: 0 }; t.points += r.points; t.kills += r.kills; t.play += r.play; tm.set(r.team, t); } rows = [...tm.values()]; }
     rows.sort((a, b) => b[by] - a[by]);
-    e.results = rows.slice(0, 10).map((r, i) => ({ place: i + 1, name: r.name, points: String(by === 'kills' ? r.kills : r.play) }));   // shown as "N pts" on the event page store.save();
+    e.results = rows.slice(0, 10).map((r, i) => ({ place: i + 1, name: r.name, points: String(r[by]) }));   // shown as "N pts" on the event page store.save();
     return { ok: true, results: e.results };
   });
   return { NO_LOG: ['POST /api/plugin/live', 'GET /api/admin/live', 'GET /api/events/:slug/leaderboard'] };

@@ -23,7 +23,7 @@
     '✉': 'mail', '📩': 'mail', '📨': 'mail', '📰': 'news', '🔔': 'bell', '↗': 'out', '❤': 'heart', '💖': 'heart', '💗': 'heart', '💕': 'heart', '♥': 'heart', '🔥': 'fire', '💀': 'skull', '☠': 'skull', '💎': 'diamond', '🎵': 'music', '🎶': 'music',
     '🎤': 'music', '💃': 'music', '🕺': 'music', '😴': 'sleep', '💤': 'sleep', '🌀': 'spin', '🟣': 'dot-purple', '🔴': 'dot-red', '🟢': 'dot-green', '🟡': 'dot-yellow', '🔵': 'dot-blue', '🏁': 'flag', '🚩': 'flag', '🗑': 'trash',
     '🏠': 'home', '🏰': 'home', '🔍': 'search', '🔎': 'search', '🆕': 'star', '🎟': 'note', '💬': 'mail', '👀': 'search', '🤪': 'star', '😀': 'star', '🙂': 'star', '😎': 'star', '😂': 'star',
-    '👎': 'down', '🔀': 'spin', '🔓': 'key', '🚶': 'person', '🕑': 'clock', '🕐': 'clock', '📊': 'vote', '🔘': 'dot', '📌': 'note', '🛡': 'shield', '🌙': 'sleep', '♻': 'spin', '📍': 'flag', '🧊': 'gem', '🔇': 'ban', '🚩': 'flag' };
+    '👎': 'down', '🔀': 'spin', '🔓': 'key', '🚶': 'person', '🕑': 'clock', '🕐': 'clock', '📊': 'vote', '🔘': 'dot', '📌': 'note', '🛡': 'shield', '🌙': 'sleep', '♻': 'spin', '📍': 'flag', '🧊': 'gem', '🔇': 'ban', '🚩': 'flag', '⚡': 'zap', '🏃': 'person', '🪂': 'rocket', '🎣': 'target', '🐄': 'heart', '💰': 'gem', '🛏': 'sleep', '🗡': 'sword' };
   const EMO = /(?:\p{Extended_Pictographic}|[\u25B6\u2197\u2709])(?:\uFE0F|\u200D(?:\p{Extended_Pictographic}|[\u2640\u2642])\uFE0F?|[\u{1F3FB}-\u{1F3FF}])*/gu;
   const has = t => { EMO.lastIndex = 0; const r = EMO.test(t); EMO.lastIndex = 0; return r; };
   const nameOf = e => EMOJI[[...e][0]] || 'star';

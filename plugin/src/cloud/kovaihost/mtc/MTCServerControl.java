@@ -57,6 +57,8 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     private final AtomicBoolean polling = new AtomicBoolean();
     private BukkitTask pollTask, tickTask, backupTask, bridgeTask, invTask, liveTask, restartTask;
     LiveControl live;
+    GameLog gamelog;
+    private BukkitTask logTask;
     DriveBackup backup;
     ChatBridge bridge;
     InvSnapshots inv;
@@ -100,6 +102,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         loadWhitelistCache();           // so the whitelist works from the first second, even before the website answers
         bridge = new ChatBridge(this); inv = new InvSnapshots(this); live = new LiveControl(this);
         getServer().getPluginManager().registerEvents(live, this);
+        gamelog = new GameLog(this); getServer().getPluginManager().registerEvents(gamelog, this);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(bridge, this);
         getServer().getPluginManager().registerEvents(inv, this);
@@ -144,6 +147,8 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         liveTask = Bukkit.getScheduler().runTaskTimer(this, live::tick, 60L, 40L);   // live control on the website, every 2 seconds
         if (restartTask != null) restartTask.cancel();
         restartTask = Bukkit.getScheduler().runTaskTimer(this, live::restartTick, 20L, 20L);   // scheduled restarts
+        if (logTask != null) logTask.cancel();
+        logTask = Bukkit.getScheduler().runTaskTimer(this, gamelog::flush, 100L, 100L);   // game log: added-up lines every 5 seconds
     }
 
     // ------------------------------------------------------------------ talking to the website

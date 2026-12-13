@@ -10,6 +10,7 @@
 <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="/assets/app.css">
 <style>
+.lbp{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin-top:8px}.lbp label{margin:0;font-size:13px}.lbp input{margin-top:4px}
 .res-row{display:grid;grid-template-columns:70px 1fr 90px 1fr 44px;gap:8px;margin-bottom:8px}
 .res-row button{min-height:44px}
 .thumb{width:96px;aspect-ratio:16/10;background:#000 center/cover;border:2px solid #000;flex:none}
@@ -340,6 +341,10 @@ function eventForm(e) {
         <div class="row" style="align-items:center;gap:8px;margin-top:6px">In-game tag for players without a team: <input type="text" id="f_teamSoloLabel" maxlength="16" value="${esc(v.teamSoloLabel || '')}" placeholder="No Team" style="max-width:160px"></div>
       </div></div>
       <div class="full"><div class="card" style="background:#0d0804;margin:0;padding:12px 14px">
+        <b>🏆 Live leaderboard points</b> <span class="soft small">(from the Minecraft server while the event is live; negative numbers take points away)</span>
+        <div class="lbp">${[['hour', 'Per hour played', 10], ['kill', 'Per player kill', 5], ['death', 'Per death', -2], ['mob', 'Per mob killed', 1], ['adv', 'Per advancement', 3], ['diamond', 'Per diamond ore mined', 2], ['mined', 'Per 100 blocks mined', 0], ['placed', 'Per 100 blocks placed', 0], ['km', 'Per km travelled', 1]].map(([k, l, def]) => `<label>${l}<input type="number" step="0.5" data-lbp="${k}" value="${v.lbPoints && v.lbPoints[k] !== undefined ? v.lbPoints[k] : def}"></label>`).join('')}</div>
+      </div></div>
+      <div class="full"><div class="card" style="background:#0d0804;margin:0;padding:12px 14px">
         <b>🔒 Auto-whitelist</b> <span class="soft small">(the MTC plugin lets only these players into the Minecraft server, Java and Bedrock, no /whitelist or /fwhitelist needed; staff can always join)</span>
         <select id="f_autoWl" style="max-width:420px;margin-top:6px">${[['', 'Off: anyone can join (when the server is open)'], ['approved', 'On: confirmed players only'], ['all', 'On: everyone registered (also waiting for review)']].map(([k, l]) => `<option value="${k}"${(v.autoWhitelist || '') === k ? ' selected' : ''}>${l}</option>`).join('')}</select>
         <label for="f_wlExtra" style="margin-top:8px">Also allow <span class="soft">(one Minecraft name per line, e.g. helpers or guests; Bedrock names can start with a dot)</span></label>
@@ -426,7 +431,7 @@ function eventForm(e) {
     try {
       const g = id => $('#f_' + id).value;
       const body = {title: g('title'), status: g('status'), type: g('type'), start: readDt('f_start', 'Starts'), end: readDt('f_end', 'Ends'), dateLabel: g('dateLabel'), prize: g('prize'),
-        slots: g('slots'), teamSize: teamSizeOf(), teamForm: playOf() === 'both' ? 'choose' : g('teamForm'), teamApproval: $('#f_teamApproval').checked, teamRequests: $('#f_teamRequests').checked, teamEditHours: $('#f_teamEditHours').value, teamSoloLabel: $('#f_teamSoloLabel').value, autoWhitelist: $('#f_autoWl').value, wlExtra: $('#f_wlExtra').value, teamPlay: playOf(), days: g('days'), daysPlayed: g('daysPlayed'), summary: g('summary'), rules: g('rules'), serverInfo: g('serverInfo'), serverJava: g('serverJava'), serverBedrock: g('serverBedrock'), serverBedrockPort: g('serverBedrockPort'), hoursFrom: readTm('f_hoursFrom'), hoursTo: readTm('f_hoursTo'),
+        slots: g('slots'), teamSize: teamSizeOf(), teamForm: playOf() === 'both' ? 'choose' : g('teamForm'), teamApproval: $('#f_teamApproval').checked, teamRequests: $('#f_teamRequests').checked, teamEditHours: $('#f_teamEditHours').value, teamSoloLabel: $('#f_teamSoloLabel').value, autoWhitelist: $('#f_autoWl').value, lbPoints: Object.fromEntries([...document.querySelectorAll('[data-lbp]')].map(i => [i.dataset.lbp, i.value])), wlExtra: $('#f_wlExtra').value, teamPlay: playOf(), days: g('days'), daysPlayed: g('daysPlayed'), summary: g('summary'), rules: g('rules'), serverInfo: g('serverInfo'), serverJava: g('serverJava'), serverBedrock: g('serverBedrock'), serverBedrockPort: g('serverBedrockPort'), hoursFrom: readTm('f_hoursFrom'), hoursTo: readTm('f_hoursTo'),
         serverExtra: [...document.querySelectorAll('#srvExtra .sx')].map(r => ({label: r.querySelector('.sxl').value, value: r.querySelector('.sxv').value})), statusAddr: '', notes: g('notes'),
         results: [...resBox.children].map(d => { const i = d.querySelectorAll('input'); return {place: i[0].value, name: i[1].value, points: i[2].value, note: i[3].value}; }), postDiscord: $('#f_post').checked, ...($('#f_post').checked && evDc ? evDc.get() : {}), form: evForm.get(), ...(e ? MTCArchive.read() : {})};
       if (body.start && body.end && body.end < body.start) throw new Error('The end time is before the start time.');

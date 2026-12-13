@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Player stats | MTC</title>
+<link rel="icon" href="/favicon.ico" sizes="48x48"><link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png"><link rel="icon" type="image/png" sizes="48x48" href="/assets/favicon-48.png"><link rel="icon" type="image/png" sizes="96x96" href="/assets/favicon-96.png"><link rel="icon" type="image/png" sizes="192x192" href="/assets/favicon-192.png"><link rel="icon" type="image/png" sizes="128x128" href="/assets/favicon-128.png"><link rel="apple-touch-icon" href="/assets/favicon-128.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=Archivo:wght@400;600;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/app.css">
+<style>
+.ps-top{display:flex;gap:18px;align-items:center;flex-wrap:wrap;margin-bottom:18px}
+.ps-top img{width:96px;height:96px;border:4px solid #000;image-rendering:pixelated;background:#1a110a}
+.ps-top h1{margin:0;overflow-wrap:anywhere}
+.ps-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+.ps-s{background:#1a110a;border:3px solid #000;padding:14px}
+.ps-s b{display:block;font:18px/1.4 var(--display);color:var(--accent);margin-top:4px}
+.ps-s span{color:var(--soft);font-size:13px}
+.ps-find{display:flex;gap:8px;max-width:420px}
+</style>
+<script src="/assets/px.js"></script>
+</head>
+<body>
+<header id="nav"></header>
+<main id="main"><p class="soft">Loading...</p></main>
+<script src="/assets/app.js"></script>
+<script>
+const {$, esc, api} = MTC;
+MTC.nav();
+const n0 = new URLSearchParams(location.search).get('n') || '';
+const num = v => (+v || 0).toLocaleString('en-IN');
+const hours = t => { const h = (+t || 0) / 72000; return h >= 1 ? (Math.round(h * 10) / 10).toLocaleString('en-IN') + ' h' : Math.round(h * 60) + ' min'; };
+const km = cm => ((+cm || 0) / 100000).toFixed(1) + ' km';
+const hp = v => Math.round((+v || 0) / 20).toLocaleString('en-IN') + ' hearts';
+const ed = be => MTC.edTag ? MTC.edTag(be ? 'bedrock' : 'java') : '';
+function finder(msg) {
+  return `<div class="card"><h2>PLAYER STATS</h2>${msg ? `<p class="msg info">${esc(msg)}</p>` : ''}<p class="soft">Minecraft statistics of players on the MTC server.</p>
+    <form class="ps-find" id="pf"><input type="search" id="pn" placeholder="Minecraft name" value="${esc(n0)}" required><button class="btn">SHOW</button></form><div id="plist" style="margin-top:16px"></div></div>`;
+}
+async function list() {
+  try {
+    const d = await api('/api/players');
+    $('#plist').innerHTML = d.players.length ? `<p class="small soft">Most played</p><div class="tablewrap"><table><thead><tr><th>PLAYER</th><th class="num">PLAYED</th></tr></thead><tbody>${d.players.slice(0, 30).map(p => `<tr><td><a href="?n=${encodeURIComponent(p.name)}"><b>${esc(p.name)}</b></a> ${ed(p.be)}</td><td class="num">${p.play} h</td></tr>`).join('')}</tbody></table></div>` : '';
+  } catch {}
+}
+async function load() {
+  if (!n0) { $('#main').innerHTML = finder(); bind(); return list(); }
+  let d; try { d = await api('/api/players/' + encodeURIComponent(n0)); } catch (x) { $('#main').innerHTML = finder(x.message); bind(); return list(); }
+  document.title = d.name + ' | MTC';
+  const s = d.s || {};
+  const cards = [['⏰', 'Time played', hours(s.play)], ['☠', 'Deaths', num(s.deaths)], ['⚔', 'Players killed', num(s.pkills)], ['🗡', 'Mobs killed', num(s.mobs)],
+    ['⛏', 'Blocks mined', num(s.mined)], ['🧱', 'Blocks placed', num(s.placed)], ['💎', 'Diamond ore mined', num(s.diamonds)], ['🔥', 'Ancient debris', num(s.debris)],
+    ['✨', 'Advancements', num(s.adv)], ['🌍', 'Distance travelled', d.dist + ' km'], ['🏃', 'Sprinted', km(s.sprint)], ['🚀', 'Flown with elytra', km(s.fly)],
+    ['⬆', 'Jumps', num(s.jumps)], ['⚔', 'Damage dealt', hp(s.dmgDealt)], ['🛡', 'Damage taken', hp(s.dmgTaken)], ['🎯', 'Fish caught', num(s.fish)],
+    ['❤', 'Animals bred', num(s.bred)], ['🤝', 'Villager trades', num(s.trades)], ['📦', 'Chests opened', num(s.chests)], ['💤', 'Slept in a bed', num(s.sleep)]];
+  $('#main').innerHTML = `<div class="ps-top"><img src="/api/head/${encodeURIComponent(d.name)}.png${d.uuid ? '?u=' + encodeURIComponent(d.uuid) : ''}" alt="">
+      <div><h1>${esc(d.name)}</h1><p class="soft" style="margin:6px 0 0">${d.be ? 'Bedrock' : 'Java'} player${d.online ? ' · <span style="color:#7fdc6c">● online now</span>' : d.at ? ' · last seen ' + esc(new Date(d.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })) : ''}</p></div></div>
+    ${d.s ? `<div class="ps-grid">${cards.map(([i, l, v]) => `<div class="ps-s"><span>${i} ${esc(l)}</span><b>${esc(v)}</b></div>`).join('')}</div>
+      <p class="soft small" style="margin-top:10px">Minecraft's own statistics from the MTC server, updated every minute while they play.</p>` : '<div class="card"><p class="soft">No Minecraft statistics yet: they show up after this player plays on the server.</p></div>'}
+    ${d.events.length ? `<div class="card" style="margin-top:20px"><h2>MTC EVENTS</h2><div class="tablewrap"><table><thead><tr><th>EVENT</th><th>TEAM</th><th class="num">POINTS</th><th class="num hide-s">PLAYED</th><th class="num hide-s">KILLS</th></tr></thead><tbody>
+      ${d.events.map(e => `<tr><td><a href="/event.html?slug=${encodeURIComponent(e.slug)}"><b>${esc(e.title)}</b></a></td><td>${esc(e.team || '–')}</td><td class="num">${e.points == null ? '–' : e.points}</td><td class="num hide-s">${e.hours == null ? '–' : e.hours + ' h'}</td><td class="num hide-s">${e.kills == null ? '–' : e.kills}</td></tr>`).join('')}</tbody></table></div></div>` : ''}
+    <p style="margin-top:20px"><a href="/player.html">← All players</a></p>`;
+}
+function bind() { const f = $('#pf'); if (f) f.onsubmit = e => { e.preventDefault(); location.search = '?n=' + encodeURIComponent($('#pn').value.trim()); }; }
+load();
+MTC.foot();
+</script>
+</body>
+</html>

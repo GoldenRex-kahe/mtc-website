@@ -67,6 +67,7 @@ final class LiveControl implements Listener {
         JsonObject body = new JsonObject();
         if (ticks % 2 == 0) body.add("players", players());
         if (ticks % 5 == 1) body.add("perf", perf());
+        if (ticks % 30 == 3) body.add("stats", stats());   // Minecraft statistics of everyone online, every minute
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> send(body));
     }
     private JsonArray players() {
@@ -100,7 +101,7 @@ final class LiveControl implements Listener {
             String key = plugin.getConfig().getString("key", "").trim(); if (key.isEmpty()) return;
             JsonArray ak = new JsonArray(), ev = new JsonArray(); JsonObject x;
             while ((x = acks.poll()) != null) ak.add(x);
-            while (ev.size() < 100 && (x = events.poll()) != null) ev.add(x);
+            while (ev.size() < 400 && (x = events.poll()) != null) ev.add(x);
             body.add("acks", ak); body.add("events", ev); body.addProperty("listsV", listsV);
             if (!updateDone.isEmpty()) body.addProperty("updateReady", updateDone);
             if (watchConsole) { JsonArray c = consoleLines(); if (c.size() > 0) body.add("console", c); }
@@ -113,6 +114,7 @@ final class LiveControl implements Listener {
             if (r.statusCode() != 200) { for (JsonElement a : ak) acks.add(a.getAsJsonObject()); return; }
             JsonObject j = JsonParser.parseString(r.body()).getAsJsonObject();
             watchConsole = j.has("watchConsole") && j.get("watchConsole").getAsBoolean();
+            if (j.has("logTypes") && j.get("logTypes").isJsonArray()) { Set<String> lt = new HashSet<>(); for (JsonElement t : j.getAsJsonArray("logTypes")) lt.add(t.getAsString()); plugin.gamelog.on = lt; }
             if (j.has("lists") && j.get("lists").isJsonObject()) { JsonObject l = j.getAsJsonObject("lists"); bans = readList(l.getAsJsonArray("bans")); mutes = readList(l.getAsJsonArray("mutes")); ipBans = readIps(l.getAsJsonArray("bans")); if (!str(l, "appeal").isEmpty()) appeal = str(l, "appeal"); listsV = str(j, "listsV"); }
             if (j.has("restarts") && j.get("restarts").isJsonArray()) { List<String> rs = new ArrayList<>(); for (JsonElement e : j.getAsJsonArray("restarts")) rs.add(e.getAsString()); restarts = rs; }
             if (j.has("update") && j.get("update").isJsonObject()) maybeUpdate(j.getAsJsonObject("update"), key);
@@ -137,7 +139,33 @@ final class LiveControl implements Listener {
             String[] v = { str(o, "until"), str(o, "reason") }; for (JsonElement ip : o.getAsJsonArray("ips")) m.put(ip.getAsString(), v); }
         return m;
     }
-    void event(JsonObject e) { events.add(e); while (events.size() > 500) events.poll(); }
+    void event(JsonObject e) { events.add(e); while (events.size() > 5000) events.poll(); }
+
+    // ------------------------------------------------------------------ Minecraft statistics (the player's own game stats, for the website)
+    private static final String[][] STATS = { {"play", "PLAY_ONE_MINUTE"}, {"deaths", "DEATHS"}, {"pkills", "PLAYER_KILLS"}, {"mobs", "MOB_KILLS"}, {"jumps", "JUMP"},
+        {"walk", "WALK_ONE_CM"}, {"sprint", "SPRINT_ONE_CM"}, {"swim", "SWIM_ONE_CM"}, {"fly", "AVIATE_ONE_CM"}, {"boat", "BOAT_ONE_CM"}, {"horse", "HORSE_ONE_CM"},
+        {"dmgDealt", "DAMAGE_DEALT"}, {"dmgTaken", "DAMAGE_TAKEN"}, {"fish", "FISH_CAUGHT"}, {"bred", "ANIMALS_BRED"}, {"trades", "TRADED_WITH_VILLAGER"},
+        {"chests", "OPEN_CHEST"}, {"sleep", "SLEEP_IN_BED"}, {"enchant", "ITEM_ENCHANTED"}, {"raids", "RAID_WIN"}, {"sinceDeath", "TIME_SINCE_DEATH"} };
+    private static List<Material> BLOCKS, BLOCK_ITEMS;
+    private JsonArray stats() {
+        if (BLOCKS == null) { BLOCKS = new ArrayList<>(); BLOCK_ITEMS = new ArrayList<>();
+            for (Material m : Material.values()) { if (m.name().startsWith("LEGACY_") || !m.isBlock()) continue; BLOCKS.add(m); if (m.isItem()) BLOCK_ITEMS.add(m); } }
+        JsonArray a = new JsonArray();
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            JsonObject s = new JsonObject();
+            for (String[] st : STATS) try { s.addProperty(st[0], p.getStatistic(Statistic.valueOf(st[1]))); } catch (Throwable ignored) {}
+            long mined = 0, placed = 0, dia = 0, debris = 0;
+            for (Material m : BLOCKS) try { int v = p.getStatistic(Statistic.MINE_BLOCK, m); mined += v; if (m.name().endsWith("DIAMOND_ORE")) dia += v; if (m.name().equals("ANCIENT_DEBRIS")) debris += v; } catch (Throwable ignored) {}
+            for (Material m : BLOCK_ITEMS) try { placed += p.getStatistic(Statistic.USE_ITEM, m); } catch (Throwable ignored) {}
+            s.addProperty("mined", mined); s.addProperty("placed", placed); s.addProperty("diamonds", dia); s.addProperty("debris", debris);
+            int adv = 0; try { for (Iterator<org.bukkit.advancement.Advancement> it = Bukkit.advancementIterator(); it.hasNext(); ) { org.bukkit.advancement.Advancement ad = it.next();
+                if (ad.getKey().getKey().startsWith("recipes/")) continue; if (p.getAdvancementProgress(ad).isDone()) adv++; } } catch (Throwable ignored) {}
+            s.addProperty("adv", adv);
+            JsonObject o = new JsonObject(); o.addProperty("n", p.getName()); o.addProperty("u", p.getUniqueId().toString()); o.addProperty("be", plugin.isBedrock(p)); o.add("s", s);
+            a.add(o);
+        }
+        return a;
+    }
     private void ack(String id, boolean ok, String msg) { JsonObject a = new JsonObject(); a.addProperty("id", id); a.addProperty("ok", ok); a.addProperty("msg", msg); acks.add(a); }
 
     // ------------------------------------------------------------------ the admins' buttons (main thread)

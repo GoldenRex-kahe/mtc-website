@@ -1176,10 +1176,10 @@
 
 
   /* ---- MC SERVER: one tab, sub-tabs for everything about the Minecraft server ---- */
-  const MC_TABS = [['overview', 'OVERVIEW'], ['event', 'EVENT'], ['moderation', 'MODERATION'], ['setup', 'SERVER & WHITELIST'], ['chat', 'DISCORD CHAT'], ['inv', 'INVENTORIES'], ['backups', 'WORLD BACKUPS'], ['console', 'CONSOLE & RESTARTS']];
+  const MC_TABS = [['overview', 'OVERVIEW'], ['event', 'EVENT'], ['moderation', 'MODERATION'], ['setup', 'SERVER & WHITELIST'], ['chat', 'DISCORD CHAT'], ['inv', 'INVENTORIES'], ['backups', 'WORLD BACKUPS'], ['logs', 'LOGS'], ['console', 'CONSOLE & RESTARTS']];
   function mcServer(box, start) {
     if (!document.getElementById('mc-css')) document.head.insertAdjacentHTML('beforeend', `<style id="mc-css">
-      .mc-sub{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 0 18px;padding:10px;background:#120c07;border:3px solid #000}
+      .mc-sub{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin:0 0 18px;padding:10px;background:#120c07;border:3px solid #000}
       .mc-sub .btn{min-width:0;white-space:normal;line-height:1.4}
       @media(max-width:640px){.mc-sub{display:grid;grid-template-columns:1fr 1fr}.mc-sub .btn{font-size:9px;padding:8px 6px}}
     </style>`);
@@ -1195,10 +1195,50 @@
       if (k === 'chat') return chatBridge(v);
       if (k === 'inv') return inventories(v);
       if (k === 'backups') return worldBackups(v);
+      if (k === 'logs') return gameLogs(v);
     };
     box.querySelectorAll('[data-mc]').forEach(b => b.onclick = () => show(b.dataset.mc));
     show(cur);
   }
 
-  window.MTCX = { mcServer, liveControl, answersPanel, teamsAdmin, chatBridge, inventories, worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
+
+  /* ---- LOGS: the game log (chests, drops, pickups, blocks, chat, commands...) to Discord, and the recent part here ---- */
+  async function gameLogs(box) {
+    wbCss();
+    let meta = { channels: [] }; try { meta = await api('/api/admin/discord/meta'); } catch {}
+    let d; try { d = await api('/api/admin/live/logs'); } catch (x) { box.innerHTML = `<p class="msg err">${esc(x.message)}</p>`; return; }
+    let cat = null, opts = '<option value="">Off (website only)</option>';
+    for (const c of meta.channels || []) { if (c.category !== cat) { if (cat !== null) opts += '</optgroup>'; cat = c.category; opts += `<optgroup label="${esc(cat || 'No category')}">`; } opts += `<option value="${c.id}"${c.id === d.cfg.channel ? ' selected' : ''}>#${esc(c.name)}</option>`; }
+    if (cat !== null) opts += '</optgroup>';
+    const TAGC = { join: '', chat: '', cmd: 'mute', container: 'ice', drop: '', pickup: '', break: 'off', place: 'off', bucket: 'rec', fire: 'rec', sign: '', gamemode: 'mute', death: 'rec' };
+    box.innerHTML = `<div class="card"><div class="row"><h2 style="margin:0;flex:1">GAME LOG</h2><span class="badge ${d.cfg.types.length ? 'live' : 'withdrawn'}">${d.cfg.types.length ? d.cfg.types.length + ' KINDS ON' : 'OFF'}</span></div>
+        <p class="soft small">Like CoreProtect: what players do on the Minecraft server. Everything goes to a <b>Discord channel</b> (kept there for good, use a private staff channel); this page keeps only the recent part. Busy things like blocks and pickups are added up every few seconds ("broke 34 Stone"). Needs plugin 1.7.0.</p>
+        <div class="lv-root"><div class="lv-half"><label for="gl_ch">Discord channel</label><select id="gl_ch">${opts}</select>${d.cfg.channel ? `<p class="soft small" style="margin:6px 0 0">${d.cfg.webhook ? '✓ Posts as "MTC Game Log" (webhook)' : 'Posts as the bot'}</p>` : ''}</div>
+          <div class="lv-half"><label>What to log</label><div class="gl-kinds">${Object.entries(d.kinds).map(([k, l]) => `<label class="check" style="margin:0"><input type="checkbox" data-glk="${k}"${d.cfg.types.includes(k) ? ' checked' : ''}> ${esc(l)}</label>`).join('')}</div>
+            <div class="row" style="margin-top:6px"><button class="wb-link" id="gl_all" type="button">all</button><button class="wb-link" id="gl_none" type="button">none</button></div></div></div>
+        <button class="btn" id="gl_save" style="margin-top:10px">SAVE</button></div>
+      <div class="card"><div class="row" style="align-items:center;gap:8px"><h2 style="margin:0;flex:1">RECENT</h2><select id="gl_k" style="max-width:220px"><option value="">Everything</option>${Object.entries(d.kinds).map(([k, l]) => `<option value="${k}">${esc(l)}</option>`).join('')}</select>
+          <input type="search" id="gl_q" placeholder="Player, item, place…" style="max-width:240px"></div>
+        <p class="soft small" id="gl_n" style="margin:6px 0"></p><div id="gl_rows" class="gl-rows"></div></div>`;
+    if (!document.getElementById('gl-css')) document.head.insertAdjacentHTML('beforeend', `<style id="gl-css">.gl-kinds{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:4px 14px}@media(max-width:640px){.gl-kinds{grid-template-columns:1fr}}
+      .gl-rows{max-height:620px;overflow:auto;border:3px solid #000;background:#0d0804}.gl-row{display:grid;grid-template-columns:70px 74px minmax(0,140px) minmax(0,1fr);gap:8px;padding:5px 10px;border-bottom:1px solid #2a1d12;font-size:13px;align-items:baseline}
+      .gl-row .t{font-family:ui-monospace,Consolas,monospace;color:var(--soft)}.gl-row .w{overflow-wrap:anywhere}.gl-row .l{display:block;color:var(--soft);font-size:12px}
+      @media(max-width:640px){.gl-row{grid-template-columns:60px minmax(0,1fr)}.gl-row .k{grid-column:2}.gl-row .p{grid-column:1/-1}}</style>`);
+    const q = s => box.querySelector(s);
+    q('#gl_all').onclick = () => box.querySelectorAll('[data-glk]').forEach(c => { c.checked = true; });
+    q('#gl_none').onclick = () => box.querySelectorAll('[data-glk]').forEach(c => { c.checked = false; });
+    q('#gl_save').onclick = () => api('/api/admin/live/logcfg', { method: 'PUT', body: { channel: q('#gl_ch').value, types: [...box.querySelectorAll('[data-glk]:checked')].map(c => c.dataset.glk) } })
+      .then(() => { toast('Saved. The server starts logging within a few seconds.'); gameLogs(box); }).catch(x => toast(x.message, true));
+    async function rows() {
+      if (!document.body.contains(box)) return clearInterval(box._gl);
+      let r; try { r = await api('/api/admin/live/logs?k=' + encodeURIComponent(q('#gl_k').value) + '&q=' + encodeURIComponent(q('#gl_q').value)); } catch { return; }
+      q('#gl_n').textContent = `${r.rows.length} shown · ${r.total} kept on the website (the newest 3000)`;
+      const html = r.rows.length ? r.rows.map(x => `<div class="gl-row"><span class="t">${esc(new Date(x.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }))}</span><span class="k"><span class="lv-tag ${TAGC[x.k] || ''}" style="margin:0">${esc(x.k.toUpperCase())}</span></span><b class="p">${esc(x.p)}</b><span class="w">${esc(x.m)}${x.loc ? `<span class="l">${esc(x.loc)}</span>` : ''}</span></div>`).join('') : '<p class="soft small" style="padding:10px">Nothing yet.</p>';
+      const box2 = q('#gl_rows'); if (box2._h !== html) { box2.innerHTML = html; box2._h = html; }
+    }
+    q('#gl_k').onchange = rows; q('#gl_q').oninput = () => { clearTimeout(q('#gl_q')._t); q('#gl_q')._t = setTimeout(rows, 250); };
+    rows(); clearInterval(box._gl); box._gl = setInterval(rows, 5000);
+  }
+
+  window.MTCX = { gameLogs, mcServer, liveControl, answersPanel, teamsAdmin, chatBridge, inventories, worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
 })();
