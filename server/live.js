@@ -81,7 +81,15 @@ module.exports = function install(x) {
 
   // ------------------------------------------------------------------ game log: everything to a Discord channel (kept there for good), the recent part on the website
   const GL = () => (L().gamelog = L().gamelog || { channel: '', types: [] });
-  const LOG_KINDS = { join: 'Join / leave', chat: 'Chat', cmd: 'Commands', container: 'Chests & containers (taken / put)', drop: 'Drops', pickup: 'Pickups', break: 'Blocks broken', place: 'Blocks placed', bucket: 'Lava / water buckets', fire: 'Fire', sign: 'Signs', gamemode: 'Game mode', death: 'Deaths' };
+  // combat tag and anti-logout (the plugin does it; set on the website, Event tab)
+  const COMBAT = () => (L().combat = L().combat || { on: false, seconds: 15, kill: true, mobs: false, cmds: ['spawn', 'home', 'homes', 'tpa', 'tpahere', 'tpaccept', 'warp', 'back', 'rtp', 'wild', 'tp', 'hub', 'lobby', 'ec', 'enderchest'] });
+  on('PUT', '/api/admin/live/combat', async req => {
+    needAdmin(req); const b = await readBody(req);
+    L().combat = { on: !!b.on, seconds: Math.max(3, Math.min(120, Math.round(+b.seconds) || 15)), kill: b.kill !== false, mobs: !!b.mobs,
+      cmds: [...new Set(String(b.cmds || '').split(/[\s,]+/).map(s => s.replace(/^\//, '').toLowerCase()).filter(s => /^[a-z0-9_:-]{1,32}$/.test(s)))].slice(0, 60) };
+    store.save(); return { ok: true, combat: L().combat };
+  });
+  const LOG_KINDS = { join: 'Join / leave', chat: 'Chat', cmd: 'Commands', container: 'Chests & containers (taken / put)', drop: 'Drops', pickup: 'Pickups', break: 'Blocks broken', place: 'Blocks placed', bucket: 'Lava / water buckets', fire: 'Fire', sign: 'Signs', gamemode: 'Game mode', death: 'Deaths', pvp: 'PvP (who hit whom)', mob: 'Mob attacks on players', combatlog: 'Combat log outs' };
   const GFILE = path.join(cfg.DATA, 'gamelog.json');
   let glog = []; try { glog = JSON.parse(fs.readFileSync(GFILE, 'utf8')); } catch {}
   let glDirty = false, glOut = [];
@@ -89,10 +97,11 @@ module.exports = function install(x) {
   function noteLog(ev) {
     const k = String(ev.k || ''); if (!LOG_KINDS[k]) return;
     const row = { at: new Date(+ev.at || Date.now()).toISOString(), k, p: clean(ev.p).slice(0, 40), m: clean(ev.m).slice(0, 400), loc: clean(ev.loc).slice(0, 60) };
+    if (k === 'combatlog') alertStaff('system', { title: `⚔️ ${row.p} logged out in combat`, text: row.m, fields: [{ name: 'Where', value: row.loc ? '`' + row.loc + '`' : '' }], color: GOLD, tab: 'server', noPing: true });
     glog.push(row); if (glog.length > 3000) glog.splice(0, glog.length - 3000); glDirty = true;
     if (GL().channel) { glOut.push(row); if (glOut.length > 5000) glOut.splice(0, glOut.length - 5000); }
   }
-  const TAG = { join: 'JOIN', chat: 'CHAT', cmd: 'CMD', container: 'CHEST', drop: 'DROP', pickup: 'PICKUP', break: 'BREAK', place: 'PLACE', bucket: 'BUCKET', fire: 'FIRE', sign: 'SIGN', gamemode: 'MODE', death: 'DEATH' };
+  const TAG = { join: 'JOIN', chat: 'CHAT', cmd: 'CMD', container: 'CHEST', drop: 'DROP', pickup: 'PICKUP', break: 'BREAK', place: 'PLACE', bucket: 'BUCKET', fire: 'FIRE', sign: 'SIGN', gamemode: 'MODE', death: 'DEATH', pvp: 'PVP', mob: 'MOB', combatlog: 'COMBAT LOG' };
   const md = s => String(s).replace(/([*_~`|>\\])/g, '\\$1');
   let glBusy = false;
   async function glFlush() {   // every 5 seconds: one message with the new lines (Discord keeps them for good)
@@ -221,7 +230,7 @@ module.exports = function install(x) {
     }
     live.at = t; expire();
     const v = listsV(), j = jarNow();
-    const out = { logTypes: GL().types || [], ok: true, actions: queue.map(a => ({ id: a.id, type: a.type, args: a.args, by: a.by })), watchConsole: live.watchUntil > t,
+    const out = { logTypes: GL().types || [], combat: COMBAT(), ok: true, actions: queue.map(a => ({ id: a.id, type: a.type, args: a.args, by: a.by })), watchConsole: live.watchUntil > t,
       restarts: L().restarts || [], update: j.version ? { version: j.version, sha: j.sha } : null, spots: e ? e.spots || {} : {}, listsV: v };
     if (b.listsV !== v) out.lists = { appeal: MODCFG().appeal || '', bans: activeList(BANS()).map(x => ({ n: low(x.name), u: x.uuid || '', until: x.until || '', reason: x.reason || '', ips: x.ip ? x.ips || [] : [] })), mutes: activeList(MUTES()).map(x => ({ n: low(x.name), u: x.uuid || '', until: x.until || '', reason: x.reason || '' })) };
     return out;
@@ -242,7 +251,7 @@ module.exports = function install(x) {
     return { connected, at: live.at ? new Date(live.at).toISOString() : '', players: connected ? live.players.map(pl => { const r = m.get(low(pl.n)); return { ...pl, registered: !!r, regTeam: r ? r.team || '' : '' }; }) : [],
       perf: connected ? live.perf : null, history: live.history.slice(-720), console: url.searchParams.get('console') === '1' ? live.console.slice(-250) : undefined,
       pending: queue.map(a => ({ label: a.label, by: a.by, at: new Date(a.at).toISOString() })), results, schedule: SCHED().filter(s => !s.done).sort((a, b) => a.at.localeCompare(b.at)),
-      bans: activeList(BANS()), mutes: activeList(MUTES()), reports: (L().reports || []).filter(r => !r.done).slice(0, 30), restarts: L().restarts || [],
+      combat: COMBAT(), bans: activeList(BANS()), mutes: activeList(MUTES()), reports: (L().reports || []).filter(r => !r.done).slice(0, 30), restarts: L().restarts || [],
       event: e ? { id: e.id, title: e.title, status: e.status, spots: e.spots || {} } : null, plugin: { version: seen && seen.v || '', site: j.version, updateReady: live.updateReady },
       allowed: L().allowedHint || ['say', 'tp', 'give', 'time', 'weather', 'gamemode', 'effect', 'clear', 'kill', 'spawnpoint', 'xp', 'tellraw', 'title', 'difficulty', 'gamerule', 'worldborder', 'playsound'] };   // the plugin's default live.allowed-commands
   });

@@ -1009,6 +1009,14 @@
         <div class="lv-form"><label>Where<select id="lv_bk"><option value="chat">Chat</option><option value="title">Big title</option><option value="actionbar">Action bar</option></select></label>
           <label style="grid-column:span 2">Message <span class="soft">(&amp;c &amp;e &amp;l colours work)</span><input type="text" id="lv_btx" maxlength="200"></label><label>Small line <span class="soft">(titles)</span><input type="text" id="lv_bsub" maxlength="100"></label></div>
         <button class="btn sm" data-do="broadcast" style="margin-top:8px">SEND</button></div>
+      <div class="card"><div class="row"><h2 style="margin:0;flex:1">COMBAT LOG &amp; ANTI-LOGOUT</h2><span class="badge" id="cb_badge">…</span></div>
+        <p class="soft small">Hitting or being hit by a player puts both "in combat" for some seconds (a countdown on screen). Logging out in combat is caught; kicks by the staff and server restarts do not count. Fights and log outs can also go in the game log (LOGS tab: PvP, mob attacks, combat log outs). Needs plugin 1.7.1.</p>
+        <label class="check"><input type="checkbox" id="cb_on"> <b>Turn it on</b></label>
+        <div class="lv-form" style="margin-top:6px"><label>Seconds in combat<input type="number" id="cb_sec" min="3" max="120"></label>
+          <label style="grid-column:span 3">If they log out in combat<select id="cb_kill"><option value="1">They die where they stood (their items drop) and everyone is told</option><option value="0">Only tell everyone and log it</option></select></label></div>
+        <label class="check" style="margin-top:8px"><input type="checkbox" id="cb_mobs"> Mob hits also put a player in combat</label>
+        <label for="cb_cmds" style="margin-top:8px">Commands blocked while in combat <span class="soft">(staff can still use them)</span></label><input type="text" id="cb_cmds" placeholder="spawn, home, tpa, warp, back">
+        <button class="btn sm" id="cb_save" style="margin-top:10px">SAVE COMBAT</button></div>
       <div class="lv-mod">
       <div class="card accent"><h2>TAKE ACTION</h2>
         <div class="lv-form"><label style="grid-column:span 2">Minecraft name<input type="text" id="md_name" list="md_names" maxlength="20" placeholder="Pick or type (Bedrock names start with a dot)" autocomplete="off"><datalist id="md_names"></datalist></label>
@@ -1056,6 +1064,7 @@
       if (!document.body.contains(box)) return;
       try { d = await api('/api/admin/live' + (view === 'console' ? '?console=1' : '')); } catch (x) { q('#lv_badge').textContent = 'ERROR'; return; }
       q('#lv_badge').className = 'badge ' + (d.connected ? 'live' : 'withdrawn'); q('#lv_badge').textContent = d.connected ? 'CONNECTED' : 'OFFLINE';
+      if (d.combat) { fillCombat(d.combat); if (!q('#cb_badge').matches('.live,.withdrawn') || !cbFilled) {} q('#cb_badge').className = 'badge ' + (d.combat.on ? 'live' : 'withdrawn'); q('#cb_badge').textContent = d.combat.on ? 'ON' : 'OFF'; }
       const mini = q('#lv_mini'); if (mini) mini.innerHTML = d.connected ? `<span style="color:#7fdc6c">●</span> Server connected · ${d.players.length} online${d.perf && d.perf.tps ? ' · TPS ' + d.perf.tps : ''}` : '<span class="err">● The Minecraft server is offline or needs plugin 1.6.0</span>';
       q('#lv_ver').innerHTML = `Plugin <b>${esc(d.plugin.version || '?')}</b> on the server · newest <b>${esc(d.plugin.site)}</b>${d.plugin.updateReady && d.plugin.updateReady !== d.plugin.version ? ` · <span style="color:#9fe39f">${esc(d.plugin.updateReady)} downloaded, used after the next restart</span>` : d.plugin.version && d.plugin.version !== d.plugin.site ? ' · the server downloads the update by itself (plugin 1.6.0+)' : ''}${d.connected ? '' : ' · <span class="err">the server is offline or has an older plugin (needs 1.6.0)</span>'}`;
       const p = d.perf || {}, tpsC = !p.tps ? '' : p.tps >= 18 ? '#9fe39f' : p.tps >= 15 ? '#ffd27a' : '#ff9a8a';
@@ -1117,10 +1126,15 @@
     q('#lv_at').addEventListener('change', () => { if (q('#lv_at').value) q('#lv_later').checked = true; });
     // each sub-tab shows its own cards: health + players / event + world / moderation / restarts + console; RECENT on all
     box.classList.add('lv-root');
-    const VIEW = ['overview', 'overview', 'event', 'event', 'event', 'event', 'moderation', 'console', 'console', '*'];
+    const VIEW = ['overview', 'overview', 'event', 'event', 'event', 'event', 'event', 'moderation', 'console', 'console', '*'];
     [...box.children].forEach((c, i) => { c.hidden = !(VIEW[i] === '*' || VIEW[i] === view); });
     q('#lv_cbox').open = view === 'console';
     if (view !== 'overview') box.insertAdjacentHTML('afterbegin', '<p class="soft small" id="lv_mini" style="margin:0 0 10px"></p>');
+    // ---------------- combat card (event tab)
+    let cbFilled = false;
+    const fillCombat = c => { if (!c || cbFilled) return; cbFilled = true; q('#cb_on').checked = c.on; q('#cb_sec').value = c.seconds; q('#cb_kill').value = c.kill ? '1' : '0'; q('#cb_mobs').checked = c.mobs; q('#cb_cmds').value = (c.cmds || []).join(', '); };
+    q('#cb_save').onclick = () => api('/api/admin/live/combat', { method: 'PUT', body: { on: q('#cb_on').checked, seconds: q('#cb_sec').value, kill: q('#cb_kill').value === '1', mobs: q('#cb_mobs').checked, cmds: q('#cb_cmds').value } })
+      .then(r => { toast(r.combat.on ? 'Combat log on. The server uses it within a few seconds.' : 'Combat log off.'); q('#cb_badge').className = 'badge ' + (r.combat.on ? 'live' : 'withdrawn'); q('#cb_badge').textContent = r.combat.on ? 'ON' : 'OFF'; }).catch(x => toast(x.message, true));
     // ---------------- moderation tab
     let mk = 'warn';
     const fmtLeft = m => m == null ? 'for ever' : m < 60 ? m + ' min left' : m < 2880 ? Math.round(m / 60) + ' h left' : Math.round(m / 1440) + ' days left';

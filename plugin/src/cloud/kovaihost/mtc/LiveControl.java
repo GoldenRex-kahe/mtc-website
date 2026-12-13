@@ -114,6 +114,7 @@ final class LiveControl implements Listener {
             if (r.statusCode() != 200) { for (JsonElement a : ak) acks.add(a.getAsJsonObject()); return; }
             JsonObject j = JsonParser.parseString(r.body()).getAsJsonObject();
             watchConsole = j.has("watchConsole") && j.get("watchConsole").getAsBoolean();
+            plugin.combat.apply(j.has("combat") && j.get("combat").isJsonObject() ? j.getAsJsonObject("combat") : null);
             if (j.has("logTypes") && j.get("logTypes").isJsonArray()) { Set<String> lt = new HashSet<>(); for (JsonElement t : j.getAsJsonArray("logTypes")) lt.add(t.getAsString()); plugin.gamelog.on = lt; }
             if (j.has("lists") && j.get("lists").isJsonObject()) { JsonObject l = j.getAsJsonObject("lists"); bans = readList(l.getAsJsonArray("bans")); mutes = readList(l.getAsJsonArray("mutes")); ipBans = readIps(l.getAsJsonArray("bans")); if (!str(l, "appeal").isEmpty()) appeal = str(l, "appeal"); listsV = str(j, "listsV"); }
             if (j.has("restarts") && j.get("restarts").isJsonArray()) { List<String> rs = new ArrayList<>(); for (JsonElement e : j.getAsJsonArray("restarts")) rs.add(e.getAsString()); restarts = rs; }
