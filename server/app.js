@@ -358,6 +358,35 @@ audit.init({ send: (ch, payload) => discord.send(ch, payload), channel: () => (d
 const evLink = e => ({ label: 'Event page', url: cfg.publicUrl + '/event.html?slug=' + encodeURIComponent(e.slug), emoji: '🔗' });
 
 // --- custom forms (event registration questions, join application questions)
+// Answers to a choice question are saved as the choice's text. When an admin renames a choice, the saved answers move with it:
+// a choice that is gone is matched to the new choice in the same place; any answer that still matches no choice (saved
+// before this existed) goes to the closest choice by its words ("Continue on December 25" -> "Continue on Dec 25").
+const optWords = s => String(s || '').toLowerCase().split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+function closestOpt(v, opts) {
+  const a = optWords(v); let best = null, score = 0, tie = false;
+  for (const o of opts) {
+    const b = optWords(o), used = new Set(); let hit = 0;
+    for (const w of a) { const i = b.findIndex((x, k) => !used.has(k) && (x === w || (Math.min(x.length, w.length) >= 3 && (x.startsWith(w) || w.startsWith(x))))); if (i >= 0) { used.add(i); hit++; } }
+    const s = hit / Math.max(a.length, b.length, 1);
+    if (s > score) { best = o; score = s; tie = false; } else if (s === score && s > 0) tie = true;
+  }
+  return score >= 0.6 && !tie ? best : null;
+}
+function moveAnswers(oldForm, newForm, rows) {
+  let n = 0;
+  for (const f of newForm || []) {
+    if (!['select', 'radio', 'checkbox'].includes(f.type)) continue;
+    const old = (oldForm || []).find(x => x.id === f.id), map = {};
+    if (old && old.options) old.options.forEach((o, i) => { if (!f.options.includes(o) && f.options[i] !== undefined && !old.options.includes(f.options[i])) map[o] = f.options[i]; });
+    const fix = v => f.options.includes(v) ? v : map[v] || closestOpt(v, f.options) || v;
+    for (const r of rows) {
+      const a = r.answers; if (!a || a[f.id] === undefined) continue;
+      const v = a[f.id], nv = Array.isArray(v) ? [...new Set(v.map(fix))] : fix(v);
+      if (JSON.stringify(nv) !== JSON.stringify(v)) { a[f.id] = nv; n++; }
+    }
+  }
+  return n;
+}
 const FORM_TYPES = ['text', 'textarea', 'number', 'url', 'select', 'radio', 'checkbox', 'yesno'];
 function cleanForm(raw) {
   if (!Array.isArray(raw)) return [];
@@ -366,7 +395,7 @@ function cleanForm(raw) {
     const type = FORM_TYPES.includes(f && f.type) ? f.type : 'text';
     let id = String((f && f.id) || '').replace(/[^\w]/g, '').slice(0, 20) || 'q' + crypto.randomBytes(3).toString('hex');
     while (seen.has(id)) id += 'x'; seen.add(id);
-    const options = ['select', 'radio', 'checkbox'].includes(type) ? [...new Set((Array.isArray(f.options) ? f.options : []).map(o => str(o, 60)).filter(Boolean))].slice(0, 20) : [];
+    const options = ['select', 'radio', 'checkbox'].includes(type) ? [...new Set((Array.isArray(f.options) ? f.options : []).map(o => str(o, 150)).filter(Boolean))].slice(0, 20) : [];
     return { id, label: str(f && f.label, 120), type, required: !!(f && f.required), help: str(f && f.help, 160), options };
   }).filter(f => f.label && (!['select', 'radio', 'checkbox'].includes(f.type) || f.options.length >= 2));
 }
@@ -1320,7 +1349,10 @@ on('GET', '/api/admin/applications', async req => {
 });
 on('PUT', '/api/admin/apply-form', async req => {
   needAdmin(req); const b = await readBody(req);
-  D().settings.applyForm = b.reset ? undefined : cleanForm(b.form); store.save();
+  const oldForm = applyForm();
+  D().settings.applyForm = b.reset ? undefined : cleanForm(b.form);
+  moveAnswers(oldForm, applyForm(), D().applications.filter(a => a.answers));
+  store.save();
   return { ok: true, form: applyForm() };
 });
 async function sendInvite(a) {
@@ -1445,7 +1477,9 @@ on('PUT', '/api/admin/events/:id', async (req, res, p) => {
   needAdmin(req); const e = evById(p.id); if (!e) throw err(404, 'Event not found.');
   const b = await readBody(req);
   const oldTitle = e.title;
+  const oldForm = e.form;
   Object.assign(e, eventFields(b, e), { updatedAt: store.now() });
+  moveAnswers(oldForm, e.form, D().registrations.filter(r => r.eventId === e.id));
   if (e.title !== oldTitle) {   // renamed: new slug from the new title; the old one still opens the event
     const base = slugify(e.title); let slug = base, n = 2;
     while (D().events.some(x => x.id !== e.id && (x.slug === slug || (x.oldSlugs || []).includes(slug)))) slug = base + '-' + n++;
@@ -2645,6 +2679,9 @@ if (discord.ready() && !process.env.MTC_NO_BOT) {
 }
 
 syncSlugs();   // event addresses follow the event names
+// answers saved with a choice's old wording go to the choice it was renamed to (see moveAnswers)
+try { let n = 0; for (const e of D().events) if ((e.form || []).length) n += moveAnswers(e.form, e.form, D().registrations.filter(r => r.eventId === e.id));
+  n += moveAnswers(applyForm(), applyForm(), D().applications.filter(a => a.answers)); if (n) { console.log(`Moved ${n} answers to renamed choices`); store.save(); } } catch (e) { logErr('answers', e); }
 server.listen(cfg.port, cfg.host, () => {
   console.log(`MTC site: ${cfg.publicUrl}/  (listening on ${cfg.host}:${cfg.port})`);
   console.log(`  Discord sync: ${discord.ready() ? 'on' : 'off'} | Discord login: ${discord.loginReady() ? 'on' : 'off (add DISCORD_CLIENT_SECRET to .env)'} | Announcements: ${cfg.announceChannel ? 'on' : 'off'}`);
