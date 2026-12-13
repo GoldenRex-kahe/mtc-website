@@ -2225,6 +2225,9 @@ teamOk = teams.teamOk;
 const community = require('./community')({ on, routes, D, store, cfg, err, str, int, isoOrNull, readBody, session, needUser, needAdmin, discord, alertUser, alertStaff, linkRow,
   evById, evBy, mcOf, edOf, yt, sortEvents, publicCreators, MC_WORDS, isMcText, isMcStream, logErr, esc, playerCard, saveImage, serverStatusOf, sessionOf, gatewayState: () => gateway.state });
 community.NO_LOG.forEach(k => NO_LOG.add(k));
+// the creator leaderboard: a monthly season counted from YouTube uploads (server/creators.js)
+const creatorBoard = require('./creators')({ on, D, store, cfg, err, readBody, needAdmin, discord, publicCreators, ytFromFeed, ytFromPage, logErr });
+creatorBoard.NO_LOG.forEach(k => NO_LOG.add(k));
 // the Minecraft plugin that opens and closes the event server (server/plugin.js)
 const serverPlugin = require('./plugin')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams, alertStaff, mcOf });
 serverPlugin.NO_LOG.forEach(k => NO_LOG.add(k));

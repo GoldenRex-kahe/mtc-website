@@ -19,6 +19,7 @@
     champion: { name: 'Number one', metal: 'gold', face: '#8a1f1f', map: m(`.RR....RR.\n..RRWWRR..\n...RWWR...\n..YYYYYY..\n.YYYKKYYY.\n.YYKKKYYO.\n.YLYKKYYO.\n.YLYKKYYO.\n..YKKKKO..\n...YYYY...`) },
     reliable: { name: 'Tick', metal: 'silver', face: '#2f6b2a', map: m(`..........\n........WW\n.......WWE\n......WWE.\nWW...WWE..\nWWW.WWE...\n.WWWWE....\n..WWE.....\n...E......\n..........`) },
     creator: { name: 'Star', metal: 'ember', face: '#a65a0c', map: m(`....YY....\n....YY....\n...YLLY...\nYYYYLYYYYY\n.YYLYYYYO.\n..YYYYYO..\n..YYYYYO..\n.YYYOOYYO.\n.YOO..OOY.\n.O......O.`) },
+    cotm: { name: 'Play button', metal: 'gold', face: '#8a1f1f', map: m(`..........\n.RRRRRRRR.\nRRRWRRRRRM\nRRRWWRRRRM\nRRRWWWRRRM\nRRRWWWWRRM\nRRRWWWRRRM\nRRRWWRRRRM\n.MMMMMMMM.\n..........`) },
     showcase: { name: 'Camera', metal: 'bronze', face: '#8a3d63', map: m(`..........\n...KKK....\n.KKKKKKKK.\nKGGGGGGGGK\nKGGKKKKGRK\nKGKBBBBKGK\nKGKBWBBKGK\nKGGKKKKGGK\n.KKKKKKKK.\n..........`) },
     ideas: { name: 'Light bulb', metal: 'violet', face: '#4a2f78', map: m(`...YYYY...\n..YLLLYY..\n.YLLYYYYY.\n.YLYYYYYY.\n.YYYYYYYO.\n..YYYYYO..\n...YYYO...\n...GGGG...\n...DGGD...\n....GG....`) },
     sword: { name: 'Sword', metal: 'diamond', face: '#1d4a5c', map: m(`........WC\n.......WCC\n......WCC.\n.....WCC..\n....WCC...\n.N.WCC....\n..NCC.....\n..KN......\n.KK.N.....\nKK........`) },

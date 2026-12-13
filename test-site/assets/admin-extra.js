@@ -272,6 +272,28 @@
     p.querySelectorAll('[data-lx]').forEach(b => b.onclick = () => { if (confirm('Remove this post?')) api('/api/lfg/' + b.dataset.lx, { method: 'DELETE' }).then(() => lfg(p)).catch(x => toast(x.message, true)); });
   }
 
+  /* ======================================================================= CREATOR LEADERBOARD (monthly, from YouTube uploads) */
+  async function creatorBoardCard(box) {
+    const [a, lb] = await Promise.all([api('/api/admin/creator-board'), api('/api/creator-board')]), c = a.cfg;
+    const num = (k, l, max) => `<div><label for="cb_${k}">${l}</label><input type="number" id="cb_${k}" min="0" max="${max}" value="${c[k]}"></div>`;
+    box.innerHTML = `<div class="row"><h2 style="margin:0;flex:1">CREATOR LEADERBOARD</h2><a class="btn grey sm" href="/leaderboard.html?tab=creators" target="_blank" rel="noopener">OPEN</a></div>
+      <p class="soft small">A monthly season for verified MTC creators, counted by itself from their YouTube channel every hour. Points come from <b>what they upload</b>, never subscribers or views. On the 1st of every month the top 3 are announced in Discord, saved in the Hall of Fame and the board starts from zero.</p>
+      <label class="row" style="gap:8px;margin:8px 0"><input type="checkbox" id="cb_on"${c.on ? ' checked' : ''}> Count uploads (turn off to pause the board)</label>
+      <div class="fields">${num('video', '🎬 Points per video', 100)}${num('stream', '🔴 Points per live stream', 100)}${num('short', '⚡ Points per short', 100)}${num('showcase', '📸 Points per MTC showcase upload', 100)}
+        ${num('dailyCap', 'Uploads counted per day (0 = no limit)', 20)}${num('showcaseCap', 'Showcase uploads counted per month', 50)}
+        <div><label for="cb_ch">Announce the winners in</label><select id="cb_ch"><option value="">The announcements channel</option></select></div></div>
+      <label class="row" style="gap:8px;margin:10px 0 0"><input type="checkbox" id="cb_mc"${c.mcOnly ? ' checked' : ''}> Only Minecraft uploads count</label>
+      <label class="row" style="gap:8px;margin:6px 0 0"><input type="checkbox" id="cb_ann"${c.announce ? ' checked' : ''}> Announce the winners in Discord every month</label>
+      <div class="row" style="margin-top:12px"><span class="soft small grow">${a.items} uploads seen${a.lastScan ? ' · last checked ' + esc(new Date(a.lastScan).toLocaleString()) : ''}${a.scanning ? ' · checking now…' : ''}</span>
+        <button class="btn grey sm" id="cb_scan" type="button">CHECK YOUTUBE NOW</button><button class="btn sm" id="cb_save" type="button">SAVE</button></div>
+      <h3 style="margin-top:16px">${esc(lb.name).toUpperCase()}</h3>
+      ${lb.rows.length ? `<ol class="lbmini">${lb.rows.slice(0, 10).map(r => `<li><b>#${r.rank}</b> ${esc(r.name)} <span class="soft small">${r.videos} videos · ${r.streams} streams · ${r.shorts} shorts</span><span class="pts">${r.points}</span></li>`).join('')}</ol>` : '<p class="soft small">No uploads counted yet this month.</p>'}`;
+    api('/api/admin/discord/meta').then(m => { const sel = box.querySelector('#cb_ch'); (m.channels || []).forEach(ch => sel.insertAdjacentHTML('beforeend', `<option value="${ch.id}"${ch.id === c.channel ? ' selected' : ''}># ${esc(ch.name)}</option>`)); }).catch(() => {});
+    box.querySelector('#cb_save').onclick = () => api('/api/admin/creator-board', { method: 'PUT', body: { on: box.querySelector('#cb_on').checked, mcOnly: box.querySelector('#cb_mc').checked, announce: box.querySelector('#cb_ann').checked, channel: box.querySelector('#cb_ch').value,
+      ...Object.fromEntries(['video', 'stream', 'short', 'showcase', 'dailyCap', 'showcaseCap'].map(k => [k, +box.querySelector('#cb_' + k).value])) } }).then(() => { toast('Saved.'); creatorBoardCard(box); }).catch(x => toast(x.message, true));
+    box.querySelector('#cb_scan').onclick = () => api('/api/admin/creator-board/scan', { method: 'POST' }).then(() => { toast('Checking every creator\'s channel. This takes a minute or two.'); setTimeout(() => creatorBoardCard(box), 60e3); }).catch(x => toast(x.message, true));
+  }
+
   /* ======================================================================= SEASON & BADGES */
   async function season(pane) {
     const [s, b, lb] = await Promise.all([api('/api/admin/season'), api('/api/admin/badges'), api('/api/leaderboard')]);
@@ -285,6 +307,7 @@
       <div class="card"><div class="row"><h2 style="margin:0;flex:1">LEADERBOARD</h2><a class="btn grey sm" href="/leaderboard.html" target="_blank" rel="noopener">OPEN</a></div>
         <p class="soft small">${lb.season ? esc(lb.season.name) : 'All time'}</p>
         ${lb.rows.length ? `<ol class="lbmini">${lb.rows.slice(0, 10).map(r => `<li><b>#${r.rank}</b> ${esc(r.name)} <span class="soft small">${r.events} event${r.events === 1 ? '' : 's'} · ${r.wins} win${r.wins === 1 ? '' : 's'}</span><span class="pts">${r.points}</span></li>`).join('')}</ol>` : '<p class="soft">No completed events in this season yet.</p>'}</div></div>
+      <div class="card" id="cbCard"><div class="row"><h2 style="margin:0;flex:1">CREATOR LEADERBOARD</h2><a class="btn grey sm" href="/leaderboard.html?tab=creators" target="_blank" rel="noopener">OPEN</a></div><p class="soft">Loading...</p></div>
       <div class="card"><h2>BONUS POINTS</h2><p class="soft small">Extra points (or a minus number to take points away), for example for helping run an event.</p>
         <div class="fields">${memberField('bm', 'Member <span class="soft">(or type any player name)</span>')}<div><label for="bp">Points</label><input type="number" id="bp" min="-1000" max="1000" value="5"></div>
           <div><label for="bs">Season</label><select id="bs"><option value="">Current season</option>${s.seasons.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('')}</select></div><div><label for="br">Reason</label><input type="text" id="br" maxlength="120"></div></div>
@@ -304,6 +327,7 @@
           <div style="margin-top:12px"><button class="btn sm" id="abGo" type="button">GIVE BADGE</button> <span class="soft small">They get a DM (if badge DMs are on in Messages → Alerts).</span></div>` : ''}
         ${b.awards.length ? `<div class="list" style="margin-top:14px">${b.awards.map(a => { const x = b.badges.find(q => q.id === a.badgeId) || {}; return `<div class="item">${face(a.avatar, a.who)}<div class="grow">${x.name ? MTC.badgeRow([x]) : '<span class="soft">Deleted badge</span>'} → <b>${esc(a.who)}</b><br><span class="soft small">${esc(a.reason)} · ${esc(day(a.at))} · by ${esc(a.by)}</span></div><button class="btn grey sm" data-awx="${a.id}" type="button">TAKE BACK</button></div>`; }).join('')}</div>` : ''}</div>`;
     const reload = () => season(pane);
+    creatorBoardCard($('#cbCard'));
     $('#sAdd').onclick = () => { $('#seasons').insertAdjacentHTML('beforeend', seasonRow({ id: '', name: 'Season ' + ($('#seasons').children.length + 1), start: new Date().toISOString(), end: '' })); };
     $('#seasons').onclick = e => { const x = e.target.closest('[data-sx]'); if (x) x.closest('.srow').remove(); };
     $('#sSave').onclick = () => api('/api/admin/season', { method: 'PUT', body: { points: Object.fromEntries(['first', 'second', 'third', 'placed', 'played'].map(k => [k, +$('#pt_' + k).value])),

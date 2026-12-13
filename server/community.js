@@ -195,6 +195,7 @@ module.exports = function install(x) {
     ['champion', '🥇', 'Season champion', 'Finished a season in first place', '#e0b528', s => s.champion],
     ['reliable', '✅', 'Reliable', 'Played 3+ events and never missed one', '#2f6b2a', s => s.events >= 3 && !s.noShows],
     ['creator', '⭐', 'Verified creator', 'A verified MTC creator', '#F7931E', s => s.creator],
+    ['cotm', '🎬', 'Creator of the month', 'Won a monthly season of the creator leaderboard', '#c9302c', s => s.cotm >= 1],
     ['showcase', '📸', 'In the showcase', 'Shared a screenshot or video', '#8a3d63', s => s.media >= 1],
     ['ideas', '💡', 'Idea maker', 'Suggested an event that MTC ran', '#5b3d8a', s => s.ideas >= 1],
   ];
@@ -213,6 +214,7 @@ module.exports = function install(x) {
     // creator profiles are saved under the Discord ID or the Discord username: the badge shows as soon as an admin verifies the channel
     const un = String(u.username || (discord.cachedMember(uid) || {}).username || '').toLowerCase(), prof = ex[uid] || (un && ex[un]);
     st.creator = !!(prof && prof.verified === true);
+    st.cotm = (S().creatorWins || {})[uid] || 0;
     st.media = D().media.filter(m => m.status === 'approved' && m.userId === uid).length;
     st.ideas = list('suggestions').filter(s => s.userId === uid && s.status === 'done').length;
     const auto = AUTO.filter(a => a[5](st)).map(([key, icon, name, desc, color]) => ({ key, icon, image: autoArt(key), name, desc, color, auto: true }));
