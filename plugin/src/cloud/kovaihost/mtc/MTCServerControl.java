@@ -72,10 +72,14 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     private volatile long closesAt, opensAt;
     private volatile int day;
     private volatile boolean listedOnce, sendingRestore, greeted;
+    private int tabTicks;
     // auto-whitelist from the website (players registered for the event), Java and Bedrock, kept in whitelist-cache.json
     private volatile boolean wlOn;
     // staff from the website (Discord admins / staff role by their Minecraft name, extra names) and LuckPerms groups set there
-    private volatile Set<String> staffNames = new HashSet<>();
+    private volatile Set<String> staffNames = new HashSet<>(), adminNames = new HashSet<>();
+    // staff tags in tab and chat, listed first (team names sort the tab list: "!" comes before letters and numbers)
+    private static final String ADMIN_TEAM = "mtc!admin", STAFF_TEAM = "mtc!staff";
+    private static final String ADMIN_TAG = ChatColor.RED + "" + ChatColor.BOLD + "ADMIN " + ChatColor.RESET, STAFF_TAG = ChatColor.AQUA + "" + ChatColor.BOLD + "STAFF " + ChatColor.RESET;
     private volatile List<String> staffGroups = null;
     private volatile String wlVer = "", wlMsg = "";
     private volatile Set<String> wlJava = new HashSet<>(), wlBed = new HashSet<>(), wlAny = new HashSet<>();
@@ -150,7 +154,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         if (liveTask != null) liveTask.cancel();
         liveTask = Bukkit.getScheduler().runTaskTimer(this, live::tick, 60L, 40L);   // live control on the website, every 2 seconds
         if (restartTask != null) restartTask.cancel();
-        restartTask = Bukkit.getScheduler().runTaskTimer(this, () -> { live.restartTick(); combat.tick(); }, 20L, 20L);   // scheduled restarts, combat countdown
+        restartTask = Bukkit.getScheduler().runTaskTimer(this, () -> { live.restartTick(); combat.tick(); if (++tabTicks % 5 == 0) updateTab(); }, 20L, 20L);   // scheduled restarts, combat countdown
         if (logTask != null) logTask.cancel();
         logTask = Bukkit.getScheduler().runTaskTimer(this, () -> { gamelog.flush(); combat.flush(); }, 100L, 100L);   // game log: added-up lines every 5 seconds
     }
@@ -211,6 +215,9 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
             Set<String> ns = new HashSet<>(); JsonElement na = stf.getAsJsonObject().get("names");
             if (na != null && na.isJsonArray()) for (JsonElement n : na.getAsJsonArray()) ns.add(n.getAsString().toLowerCase(Locale.ROOT).replace(' ', '_'));
             staffNames = ns;
+            Set<String> as = new HashSet<>(); JsonElement aa = stf.getAsJsonObject().get("admins");
+            if (aa != null && aa.isJsonArray()) for (JsonElement n : aa.getAsJsonArray()) as.add(n.getAsString().toLowerCase(Locale.ROOT).replace(' ', '_'));
+            adminNames = as;
             JsonElement ga = stf.getAsJsonObject().get("groups"); List<String> gs = null;
             if (ga != null && ga.isJsonArray()) { gs = new ArrayList<>(); for (JsonElement g : ga.getAsJsonArray()) gs.add(g.getAsString()); }
             staffGroups = gs;
@@ -288,6 +295,14 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 for (JsonElement n : so.getAsJsonArray()) { want.put(norm(n.getAsString()), id); pre.put(norm(n.getAsString()), prefix); }
             }
         }
+        // ADMIN / STAFF tags: always there (filled in placeInTeam)
+        if (!stopping && getConfig().getBoolean("teams.staff-tag", true)) {
+            for (String[] st : new String[][]{{ADMIN_TEAM, ADMIN_TAG, "RED"}, {STAFF_TEAM, STAFF_TAG, "AQUA"}}) {
+                Team team = sb.getTeam(st[0]); if (team == null) team = sb.registerNewTeam(st[0]);
+                team.setPrefix(st[1]); try { team.setColor(ChatColor.valueOf(st[2])); } catch (Throwable ignored) {}
+                ids.add(st[0]);
+            }
+        }
         // our teams the website no longer has: remove them
         for (Team old : new ArrayList<>(sb.getTeams())) if (old.getName().startsWith(TEAM_ID) && !ids.contains(old.getName())) try { old.unregister(); } catch (Exception ignored) {}
         teamOf.clear(); teamOf.putAll(want);
@@ -298,15 +313,33 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     private void placeInTeam(Player p) {
         Scoreboard sb = Bukkit.getScoreboardManager() == null ? null : Bukkit.getScoreboardManager().getMainScoreboard();
         if (sb == null) return;
-        String id = teamOf.get(norm(p.getName()));
+        String id = staffTeam(p); if (id == null) id = teamOf.get(norm(p.getName()));
         for (Team team : sb.getTeams()) if (team.getName().startsWith(TEAM_ID) && !team.getName().equals(id) && team.hasEntry(p.getName())) team.removeEntry(p.getName());
         if (id != null) { Team team = sb.getTeam(id); if (team != null && !team.hasEntry(p.getName())) team.addEntry(p.getName()); }
     }
-    /** The event title and day at the top of the tab list, players online at the bottom. */
+    /** staff get the ADMIN (op or a website admin) or STAFF tag instead of a team tag */
+    private String staffTeam(Player p) {
+        if (stopping || !getConfig().getBoolean("teams.staff-tag", true) || !bypass(p)) return null;
+        return p.isOp() || adminNames.contains(norm(p.getName()).replace(' ', '_')) ? ADMIN_TEAM : STAFF_TEAM;
+    }
+    String chatTag(Player p) { String t = staffTeam(p); return t == null ? null : t.equals(ADMIN_TEAM) ? ADMIN_TAG : STAFF_TAG; }
+    /** The framed event header at the top of the tab list, and a footer with online / staff / your ping / your team. */
     private void updateTab() {
         boolean on = getConfig().getBoolean("teams.tab-header", true) && !tabHeader.isEmpty();
-        String footer = tabFooter.replace("{online}", String.valueOf(Bukkit.getOnlinePlayers().size()));
-        for (Player p : Bukkit.getOnlinePlayers()) try { p.setPlayerListHeaderFooter(on ? tabHeader : "", on ? footer : ""); } catch (Throwable ignored) {}
+        int online = Bukkit.getOnlinePlayers().size(), staff = 0;
+        for (Player p : Bukkit.getOnlinePlayers()) if (bypass(p)) staff++;
+        for (Player p : Bukkit.getOnlinePlayers()) try {
+            if (!on) { p.setPlayerListHeaderFooter("", ""); continue; }
+            String team = teamNameOf(p), tag = chatTag(p); int ping = 0; try { ping = p.getPing(); } catch (Throwable ignored) {}
+            String who = tag != null ? ChatColor.stripColor(tag).trim() : team.isEmpty() ? "" : team;
+            StringBuilder f = new StringBuilder();
+            for (String line : tabFooter.split("\n", -1)) {
+                if (line.contains("{team}") && who.isEmpty()) continue;   // no team: leave the line out
+                if (f.length() > 0) f.append('\n');
+                f.append(line.replace("{online}", String.valueOf(online)).replace("{staff}", String.valueOf(staff)).replace("{ping}", String.valueOf(ping)).replace("{team}", tag != null ? ChatColor.GRAY + "Role: " + tag.trim() : ChatColor.GRAY + "Team: " + ChatColor.WHITE + who).replace("{player}", p.getName()));
+            }
+            p.setPlayerListHeaderFooter(tabHeader, f.toString());
+        } catch (Throwable ignored) {}
     }
 
     @EventHandler
@@ -317,7 +350,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onChat(AsyncPlayerChatEvent e) {
         if (!getConfig().getBoolean("teams.enabled", true) || !getConfig().getBoolean("teams.chat-prefix", true)) return;
-        String pre = prefixOf.get(norm(e.getPlayer().getName()));
+        String tag = chatTag(e.getPlayer()), pre = tag != null ? tag : prefixOf.get(norm(e.getPlayer().getName()));
         if (pre == null) return;
         e.setFormat(pre.replace("%", "%%") + ChatColor.RESET + "%1$s" + ChatColor.DARK_GRAY + " » " + ChatColor.RESET + "%2$s");
     }

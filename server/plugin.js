@@ -68,8 +68,14 @@ module.exports = function install(x) {
     // teams (picked on the website) and the tab list header: the plugin colours names, adds [Team] prefixes in tab and chat
     if (e.status === 'live' && !e.teamsDrawnAt) drawTeams(e);   // the event started: players without a team get one
     const tm = teamsOf(e), site = (cfg.publicUrl || '').replace(/^https?:\/\//, '');
-    const tab = { header: `\n§6§lMTC §8» §e§l${title}\n${ss ? `§7${dayTxt}${open && ctl === 'auto' && ss.closesAt ? ` §8· §7until §f${time(ss.closesAt)}` : ''}\n` : ''}`,
-      footer: `\n§7{online} players online §8· §f${site}\n` };   // {online} is filled in by the plugin
+    // the tab list: a framed header with the event and its day / hours, a footer with who is online, staff, your ping, your team.
+    // {online} {staff} {ping} {team} are filled in by the plugin for each player (a line with an empty {team} is left out)
+    const bar = '§8§m                                                ';
+    const state = !ss ? (e.status === 'live' ? '§aLive now' : '§7' + String(e.status || '').replace(/^\w/, c => c.toUpperCase()))
+      : `§7Day §f§l${ss.day}${ss.days ? '§r§7 of §f' + ss.days : ''}§r  §8|  ${open ? `§a§lOPEN${ctl === 'auto' && ss.closesAt ? '§r §7until §f' + time(ss.closesAt) : ''}` : '§c§lCLOSED'}`;
+    const invite = String(cfg.inviteUrl || '').replace(/^https?:\/\//, '');
+    const tab = { header: `${bar}\n\n§6§l✦  M T C   E V E N T S  ✦\n§e§l${title}\n${state}\n\n${bar}`,
+      footer: `${bar}\n\n§a● §f§l{online}§r §7online   §c● §f§l{staff}§r §7staff   §b● §7ping §f{ping}ms\n{team}\n\n§6§l${site}${invite ? '  §8|  §9' + invite : ''}\n${bar}` };
     return { managed: true, open, why, control: ctl, event: { slug: e.slug, title: e.title, status: e.status }, tab,
       teams: { play: tm.play, list: tm.list.map(t => ({ id: t.id, name: clean(t.name), color: t.color, players: t.players })), solo: tm.solo, soloLabel: clean(tm.soloLabel) },
       day: ss ? ss.day : null, days: ss ? ss.days : null, opensAt: ss ? ss.opensAt : null, closesAt: ss && open && ctl === 'auto' ? ss.closesAt : null,
@@ -119,7 +125,7 @@ module.exports = function install(x) {
     // backups: the schedule, the Drive sign-in + folder, and buttons pressed on the website
     const ev0 = pickEvent(q('event')), wl = whitelistOf(ev0);
     // staff who can always join (closed server, whitelist): Discord admins / staff role by their website Minecraft name, extra names, LuckPerms groups
-    const staff = { names: [...new Set([...hooks.autoStaff().map(s => s.name), ...(P().staffExtra || [])].map(n => wlName(n, /^[.*]/.test(n) || / /.test(n))).filter(Boolean))], groups: P().staffGroups || null };
+    const staff = { names: [...new Set([...hooks.autoStaff().map(s => s.name), ...(P().staffExtra || [])].map(n => wlName(n, /^[.*]/.test(n) || / /.test(n))).filter(Boolean))], admins: [...new Set(hooks.autoStaff().filter(s => s.admin).map(s => wlName(s.name, /^[.*]/.test(s.name) || / /.test(s.name))))], groups: P().staffGroups || null };
     const whitelist = wl ? { on: true, v: wl.v, msg: wl.msg, ...(q('wlv') === wl.v ? {} : { players: wl.players }) } : { on: false };
     return { ...stateOf(ev0), whitelist, staff, ...hooks.extra(), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, uuid: c.uuid, snap: c.snap, name: c.name, by: c.by })) };
   });

@@ -2278,7 +2278,7 @@ let staffMc = [];
 async function refreshStaffMc() {
   const r = await discord.allMembers().catch(() => null); if (!r) return;
   const roles = new Set([...cfg.adminRoleIds, alertCfg().staffRole].filter(Boolean)), out = [];
-  for (const m of r.members) if (cfg.adminIds.includes(m.id) || (m.roles || []).some(x => roles.has(x))) { const mc = (mcOf(m.id, m.username) || {}).mc; if (mc) out.push({ name: mc, who: m.name }); }
+  for (const m of r.members) if (cfg.adminIds.includes(m.id) || (m.roles || []).some(x => roles.has(x))) { const mc = (mcOf(m.id, m.username) || {}).mc; if (mc) out.push({ name: mc, who: m.name, admin: cfg.adminIds.includes(m.id) || (m.roles || []).some(x => cfg.adminRoleIds.includes(x)) }); }
   staffMc = out;
 }
 serverPlugin.hooks.autoStaff = () => staffMc;

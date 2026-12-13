@@ -44,6 +44,8 @@ teams:
   chat-prefix: true
   # The event title and day at the top of the tab list, players online at the bottom
   tab-header: true
+  # ADMIN / STAFF tags (tab and chat) for staff, listed at the top of the tab list
+  staff-tag: true
   # Bedrock players joining through Geyser/Floodgate get this in front of their name (usually ".")
   bedrock-prefix: "."
 
