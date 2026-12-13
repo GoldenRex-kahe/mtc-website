@@ -65,13 +65,17 @@ module.exports = function install(x) {
   const invData = () => { if (!inv) { try { inv = JSON.parse(fs.readFileSync(INV_FILE, 'utf8')); } catch { inv = {}; } } return inv; };
   let invTimer = null;
   const saveInv = () => { clearTimeout(invTimer); invTimer = setTimeout(() => { try { fs.writeFileSync(INV_FILE + '.tmp', JSON.stringify(invData())); fs.renameSync(INV_FILE + '.tmp', INV_FILE); } catch (e) { logErr('inventories', e); } }, 2000); };
+  // the full inventory of a death (armor, holding, every item with enchantments / durability / shulker contents)
+  const detailOf = e => { const x = e && e.detail; if (!x || typeof x !== 'object') return null;
+    const arr = v => (Array.isArray(v) ? v : []).slice(0, 60).map(s => clean(s).slice(0, 300)).filter(Boolean);
+    return { armor: arr(x.armor).slice(0, 4), main: clean(x.main).slice(0, 300), off: clean(x.off).slice(0, 300), items: arr(x.items) }; };
   function noteSnapshot(e) {
     const uuid = String(e.uuid || '').toLowerCase(); if (!/^[0-9a-f-]{32,36}$/.test(uuid)) return;
     const all = invData(), p = all[uuid] = all[uuid] || { name: '', snaps: [] };
     p.name = clean(e.p).slice(0, 32) || p.name; p.at = new Date().toISOString();
     if (p.snaps.some(s => s.id === e.id)) return;
     p.snaps.unshift({ id: String(e.id).slice(0, 60), reason: String(e.reason || '').slice(0, 20), at: new Date(+e.at || Date.now()).toISOString(), items: +e.items || 0,
-      summary: clean(e.summary).slice(0, 300), loc: clean(e.loc).slice(0, 80), msg: clean(e.msg).slice(0, 200), xp: +e.xp || 0 });
+      summary: clean(e.summary).slice(0, 300), loc: clean(e.loc).slice(0, 80), msg: clean(e.msg).slice(0, 200), xp: +e.xp || 0 , ...(detailOf(e) ? { detail: detailOf(e) } : {}) });
     p.snaps = p.snaps.slice(0, 25);
     if (e.reason === 'death') deathLog(e, p.name);
     const names = Object.keys(all); if (names.length > 500) { names.sort((a, b) => String(all[a].at).localeCompare(String(all[b].at))); for (const k of names.slice(0, names.length - 500)) delete all[k]; }
@@ -81,6 +85,21 @@ module.exports = function install(x) {
   // ------------------------------------------------------------------ death log: a separate staff channel with the full details of every death
   const DIM = { NORMAL: ['Overworld', 'minecraft:overworld'], NETHER: ['Nether', 'minecraft:the_nether'], THE_END: ['The End', 'minecraft:the_end'] };
   const words = s => String(s || '').toLowerCase().replace(/^minecraft:/, '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  function invFields(e) {
+    const det = detailOf(e), head = e.keepInv ? 'kept (keepInventory)' : 'dropped';
+    if (!det) return [{ name: `🎒 Items ${head} (${+e.items || 0})`, value: clean(e.summary).slice(0, 1000) || 'Nothing', inline: false }];
+    const out = [];
+    if (det.armor.length) out.push({ name: '🛡 Armor', value: det.armor.map(a => '• ' + a).join('\n').slice(0, 1024), inline: false });
+    if (det.main || det.off) out.push({ name: '✋ Holding', value: [det.main && 'Main hand: ' + det.main, det.off && 'Off hand: ' + det.off].filter(Boolean).join('\n').slice(0, 1024), inline: false });
+    // every item, split over a few fields (Discord allows 1024 characters each)
+    let cur = '', n = 0; const parts = [];
+    for (const it of det.items) { const l = '• ' + it; if ((cur + '\n' + l).length > 1000) { parts.push(cur); cur = l; } else cur = cur ? cur + '\n' + l : l; n++; }
+    if (cur) parts.push(cur);
+    parts.slice(0, 3).forEach((v, i) => out.push({ name: i ? '🎒 Items (more)' : `🎒 Items ${head} (${+e.items || 0} in ${det.items.length} stacks)`, value: v, inline: false }));
+    if (parts.length > 3) out.push({ name: '…', value: 'More items: see the full list in Admin → MC Server → Inventories.', inline: false });
+    if (!det.items.length && !det.armor.length) out.push({ name: `🎒 Items ${head}`, value: 'Nothing', inline: false });
+    return out;
+  }
   function deathLog(e, name) {
     const ch = BR().deathChannel; if (!ch) return;
     const [x, y, z] = String(e.loc || '').split(' ').slice(1), world = String(e.loc || '').split(' ')[0] || '';
@@ -92,7 +111,7 @@ module.exports = function install(x) {
       killer ? { name: '⚔️ Killed by', value: killer, inline: true } : null,
       e.cause ? { name: '💥 Cause', value: words(e.cause), inline: true } : null,
       { name: '🕒 When', value: `<t:${at}:F> (<t:${at}:R>)`, inline: true },
-      { name: e.keepInv ? '🎒 Items (kept: keepInventory)' : `🎒 Items dropped (${+e.items || 0})`, value: clean(e.summary).slice(0, 1000) || 'Nothing', inline: false },
+      ...invFields(e),
       { name: '✨ XP', value: `Level ${+e.xp || 0}${e.droppedXp ? ` · ${e.droppedXp} XP dropped` : ''}`, inline: true },
       e.online ? { name: '👥 Online', value: String(e.online), inline: true } : null,
       x !== undefined ? { name: '🧭 Teleport there', value: `\`/execute in ${dim[1]} run tp @s ${x} ${y} ${z}\``, inline: false } : null,

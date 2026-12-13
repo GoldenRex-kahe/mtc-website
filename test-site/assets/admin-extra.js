@@ -875,7 +875,7 @@
     let d; try { d = await api('/api/admin/inventories?q=' + encodeURIComponent(qv)); } catch (x) { box.innerHTML = `<div class="card" style="margin-top:22px"><h2>PLAYER INVENTORIES</h2><p class="msg err">${esc(x.message)}</p></div>`; return; }
     const tag = r => r === 'death' ? '<span class="badge rejected">☠ DEATH</span>' : r === 'quit' ? '<span class="badge">LEFT</span>' : r === 'before-restore' ? '<span class="badge pending">BEFORE RESTORE</span>' : '<span class="badge withdrawn">AUTO</span>';
     const snap = (p, s) => `<div class="wb-item"><div><div class="row" style="gap:8px;align-items:center">${tag(s.reason)}<b>${esc(fmt(s.at))}</b><span class="soft small">${s.items} items · level ${s.xp}</span></div>
-        ${s.msg ? `<p class="small" style="margin:6px 0 0">☠ ${esc(s.msg)}</p>` : ''}<p class="soft small" style="margin:4px 0 0">${esc(s.summary || 'Empty')}</p>${s.loc ? `<p class="soft small" style="margin:2px 0 0">🌍 ${esc(s.loc)}</p>` : ''}</div>
+        ${s.msg ? `<p class="small" style="margin:6px 0 0">☠ ${esc(s.msg)}</p>` : ''}<p class="soft small" style="margin:4px 0 0">${esc(s.summary || 'Empty')}</p>${s.detail ? `<details style="margin-top:6px"><summary class="small">Full list</summary><div class="small" style="margin-top:4px">${s.detail.armor.length ? `<b>Armor</b><br>${s.detail.armor.map(esc).join('<br>')}<br>` : ''}${s.detail.main || s.detail.off ? `<b>Holding</b><br>${[s.detail.main && 'Main hand: ' + esc(s.detail.main), s.detail.off && 'Off hand: ' + esc(s.detail.off)].filter(Boolean).join('<br>')}<br>` : ''}${s.detail.items.length ? `<b>Items</b><br>${s.detail.items.map(esc).join('<br>')}` : ''}</div></details>` : ''}${s.loc ? `<p class="soft small" style="margin:2px 0 0">🌍 ${esc(s.loc)}</p>` : ''}</div>
       <div class="acts"><button class="btn sm" data-inv="${esc(p.uuid)}" data-id="${esc(s.id)}" data-n="${esc(p.name)}" data-w="${esc(fmt(s.at))}">GIVE BACK</button></div></div>`;
     box.innerHTML = `<div class="card" style="margin-top:22px"><h2>PLAYER INVENTORIES</h2>
       <p class="soft small">The plugin saves each player's inventory when they die (before the items drop), when they leave, and every few minutes while they play. If someone loses their things because of lag, a bug or an admin mistake, give a snapshot back. What they have at that moment is saved first as "before restore". Offline players get it when they join.</p>
@@ -1190,7 +1190,7 @@
 
 
   /* ---- MC SERVER: one tab, sub-tabs for everything about the Minecraft server ---- */
-  const MC_TABS = [['overview', 'OVERVIEW'], ['event', 'EVENT'], ['moderation', 'MODERATION'], ['setup', 'SERVER & WHITELIST'], ['chat', 'DISCORD CHAT'], ['inv', 'INVENTORIES'], ['backups', 'WORLD BACKUPS'], ['logs', 'LOGS'], ['console', 'CONSOLE & RESTARTS']];
+  const MC_TABS = [['overview', 'OVERVIEW'], ['event', 'EVENT'], ['moderation', 'MODERATION'], ['setup', 'SERVER & WHITELIST'], ['chat', 'DISCORD CHAT'], ['inv', 'INVENTORIES'], ['backups', 'WORLD BACKUPS'], ['players', 'PLAYERS'], ['logs', 'LOGS'], ['console', 'CONSOLE & RESTARTS']];
   function mcServer(box, start) {
     if (!document.getElementById('mc-css')) document.head.insertAdjacentHTML('beforeend', `<style id="mc-css">
       .mc-sub{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:6px;margin:0 0 18px;padding:10px;background:#120c07;border:3px solid #000}
@@ -1210,6 +1210,7 @@
       if (k === 'inv') return inventories(v);
       if (k === 'backups') return worldBackups(v);
       if (k === 'logs') return gameLogs(v);
+      if (k === 'players') return playerStats(v);
     };
     box.querySelectorAll('[data-mc]').forEach(b => b.onclick = () => show(b.dataset.mc));
     show(cur);
@@ -1254,5 +1255,49 @@
     rows(); clearInterval(box._gl); box._gl = setInterval(rows, 5000);
   }
 
-  window.MTCX = { gameLogs, mcServer, liveControl, answersPanel, teamsAdmin, chatBridge, inventories, worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
+
+  /* ---- PLAYERS (admins only): every player's Minecraft statistics, with search ---- */
+  const TPS = 20;
+  const statName = k => k.replace(/_one_cm$/, '').replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+  function statValue(k, v) {
+    if (/_one_cm$/.test(k)) return (v / 100000).toFixed(2) + ' km';
+    if (/(^play_one_minute|^total_world_time|^time_since|^sneak_time)/.test(k)) { const h = v / TPS / 3600; return h >= 1 ? h.toFixed(1) + ' h' : Math.round(h * 60) + ' min'; }
+    if (/^damage/.test(k)) return (v / 20).toFixed(1) + ' hearts';
+    return (+v).toLocaleString('en-IN');
+  }
+  async function playerStats(box, name) {
+    wbCss();
+    if (!document.getElementById('ps-css')) document.head.insertAdjacentHTML('beforeend', `<style id="ps-css">
+      .ps-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:10px}.ps-s{background:#0d0804;border:3px solid #000;padding:10px 12px}.ps-s b{display:block;font:15px/1.4 var(--display);color:var(--accent);margin-top:4px}.ps-s span{color:var(--soft);font-size:12px}
+      .ps-tbl{max-height:420px;overflow:auto;border:3px solid #000;background:#0d0804}.ps-tbl .r{display:flex;justify-content:space-between;gap:10px;padding:5px 10px;border-bottom:1px solid #2a1d12;font-size:13px}.ps-tbl .r b{white-space:nowrap}
+      .ps-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}.ps-top{display:flex;gap:14px;align-items:center}.ps-top img{width:64px;height:64px;border:3px solid #000;image-rendering:pixelated}</style>`);
+    if (!name) {   // the list
+      box.innerHTML = `<div class="card"><div class="row" style="align-items:center;gap:8px"><h2 style="margin:0;flex:1">PLAYERS</h2><input type="search" id="ps_q" placeholder="Search a Minecraft name" style="max-width:280px" value="${esc(box._q || '')}"></div>
+        <p class="soft small">Everyone who played on the server, with Minecraft's own statistics (admins only). Click a player for everything.</p><div id="ps_list"><p class="soft">Loading…</p></div></div>`;
+      const q = box.querySelector('#ps_q');
+      const draw = async () => { box._q = q.value; let d; try { d = await api('/api/admin/players?q=' + encodeURIComponent(q.value.trim())); } catch (x) { box.querySelector('#ps_list').innerHTML = `<p class="msg err">${esc(x.message)}</p>`; return; }
+        box.querySelector('#ps_list').innerHTML = d.players.length ? `<p class="soft small">${d.players.length} of ${d.total}</p><div class="tablewrap"><table><thead><tr><th>PLAYER</th><th class="num">PLAYED</th><th class="num hide-s">KILLS</th><th class="num hide-s">DEATHS</th><th class="hide-s">LAST SEEN</th></tr></thead><tbody>${d.players.map(p => `<tr><td><a href="#" data-pl="${esc(p.name)}"><b>${esc(p.name)}</b></a> <span class="lv-tag">${p.be ? 'Bedrock' : 'Java'}</span>${p.online ? ' <span style="color:#7fdc6c">●</span>' : ''}</td><td class="num">${p.play} h</td><td class="num hide-s">${p.kills}</td><td class="num hide-s">${p.deaths}</td><td class="hide-s small soft">${esc(new Date(p.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="soft">Nobody found. Stats appear after a player plays on a server with plugin 1.7.0+.</p>';
+        box.querySelectorAll('[data-pl]').forEach(a => a.onclick = ev => { ev.preventDefault(); playerStats(box, a.dataset.pl); }); };
+      q.oninput = () => { clearTimeout(q._t); q._t = setTimeout(draw, 250); };
+      return draw();
+    }
+    let d; try { d = await api('/api/admin/players/' + encodeURIComponent(name)); } catch (x) { box.innerHTML = `<p class="msg err">${esc(x.message)}</p><button class="btn grey sm" id="ps_back">BACK</button>`; box.querySelector('#ps_back').onclick = () => playerStats(box); return; }
+    const s = d.s || {}, n = v => (+v || 0).toLocaleString('en-IN'), h = t => statValue('play_one_minute', +t || 0);
+    const cards = [['Time played', h(s.play)], ['Deaths', n(s.deaths)], ['Players killed', n(s.pkills)], ['Mobs killed', n(s.mobs)], ['Blocks mined', n(s.mined)], ['Blocks placed', n(s.placed)], ['Diamond ore', n(s.diamonds)], ['Ancient debris', n(s.debris)], ['Advancements', n(s.adv)], ['Distance', d.dist + ' km']];
+    const allRows = Object.entries(d.all || {}).map(([k, v]) => [statName(k), statValue(k, v), k]).sort((a, b) => a[0].localeCompare(b[0]));
+    const TY = [['mined', 'Blocks mined'], ['used', 'Used / placed'], ['crafted', 'Crafted'], ['broken', 'Tools worn out'], ['picked_up', 'Picked up'], ['dropped', 'Dropped'], ['killed', 'Mobs killed'], ['killed_by', 'Killed by']];
+    box.innerHTML = `<div class="card"><div class="row" style="align-items:center"><div class="ps-top" style="flex:1"><img src="/api/head/${encodeURIComponent(d.name)}.png${d.uuid ? '?u=' + encodeURIComponent(d.uuid) : ''}" alt=""><div><h2 style="margin:0">${esc(d.name)}</h2><p class="soft small" style="margin:4px 0 0">${d.be ? 'Bedrock' : 'Java'}${d.online ? ' · <span style="color:#7fdc6c">● online now</span>' : d.at ? ' · last seen ' + esc(new Date(d.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })) : ''}${d.uuid ? ' · <code>' + esc(d.uuid) + '</code>' : ''}</p></div></div><button class="btn grey sm" id="ps_back">← ALL PLAYERS</button></div>
+        ${d.s ? `<div class="ps-grid" style="margin-top:12px">${cards.map(([l, v]) => `<div class="ps-s"><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join('')}</div>` : '<p class="soft">No statistics yet.</p>'}</div>
+      <div class="card"><div class="row" style="align-items:center;gap:8px"><h2 style="margin:0;flex:1">EVERY STATISTIC</h2><input type="search" id="ps_f" placeholder="Search: diamond, zombie, jump, elytra…" style="max-width:320px"></div>
+        <p class="soft small">Everything Minecraft counts for this player. Per block, item and mob lists update every 5 minutes while they play.</p>
+        <div class="ps-cols" style="margin-top:10px"><div><h3>GENERAL (${allRows.length})</h3><div class="ps-tbl" data-sec="all">${allRows.map(([l, v, k]) => `<div class="r" data-k="${esc((l + ' ' + k).toLowerCase())}"><span>${esc(l)}</span><b>${esc(v)}</b></div>`).join('') || '<p class="soft small" style="padding:8px">Nothing yet.</p>'}</div></div>
+          ${TY.map(([k, l]) => { const rows = Object.entries((d.typed || {})[k] || {}).sort((a, b) => b[1] - a[1]); return `<div><h3>${l.toUpperCase()} (${rows.length})</h3><div class="ps-tbl">${rows.map(([m, v]) => `<div class="r" data-k="${esc((statName(m) + ' ' + m).toLowerCase())}"><span>${esc(statName(m))}</span><b>${n(v)}</b></div>`).join('') || `<p class="soft small" style="padding:8px">${d.typed ? 'Nothing.' : 'Comes within 5 minutes of playing (plugin 1.7.3).'}</p>`}</div></div>`; }).join('')}</div></div>
+      ${d.events.length ? `<div class="card"><h2>MTC EVENTS</h2><div class="tablewrap"><table><thead><tr><th>EVENT</th><th>TEAM</th><th class="num">POINTS</th><th class="num hide-s">PLAYED</th><th class="num hide-s">KILLS</th></tr></thead><tbody>${d.events.map(e => `<tr><td><a href="/event.html?slug=${encodeURIComponent(e.slug)}" target="_blank">${esc(e.title)}</a></td><td>${esc(e.team || '–')}</td><td class="num">${e.points == null ? '–' : e.points}</td><td class="num hide-s">${e.hours == null ? '–' : e.hours + ' h'}</td><td class="num hide-s">${e.kills == null ? '–' : e.kills}</td></tr>`).join('')}</tbody></table></div></div>` : ''}`;
+    box.querySelector('#ps_back').onclick = () => playerStats(box);
+    const f = box.querySelector('#ps_f');
+    f.oninput = () => { const t = f.value.trim().toLowerCase(); box.querySelectorAll('.ps-tbl .r').forEach(r => { r.hidden = !!t && !r.dataset.k.includes(t); });
+      box.querySelectorAll('.ps-cols > div').forEach(sec => { sec.hidden = !!t && !sec.querySelector('.r:not([hidden])'); }); };   // while searching, only sections with a match
+  }
+
+  window.MTCX = { playerStats, gameLogs, mcServer, liveControl, answersPanel, teamsAdmin, chatBridge, inventories, worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
 })();

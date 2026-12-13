@@ -115,6 +115,7 @@ final class InvSnapshots implements Listener {
             e.addProperty("id", id); e.addProperty("reason", reason); e.addProperty("at", at); e.addProperty("items", count(items)); e.addProperty("summary", summary(items));
             e.addProperty("loc", loc); e.addProperty("xp", p.getLevel()); if (deathMsg != null) e.addProperty("msg", ChatColor.stripColor(deathMsg));
             if (extra != null) for (Map.Entry<String, com.google.gson.JsonElement> x : extra.entrySet()) e.add(x.getKey(), x.getValue());
+            if ("death".equals(reason)) e.add("detail", detail(p));   // the full list for the death log
             plugin.bridge.send(e);
         } catch (Exception ex) { plugin.getLogger().warning("Could not save the inventory of " + p.getName() + ": " + ex.getMessage()); }
     }
@@ -179,6 +180,41 @@ final class InvSnapshots implements Listener {
     private static boolean isEmpty(ItemStack[] items) { for (ItemStack i : items) if (i != null && i.getType() != Material.AIR) return false; return true; }
     private static int count(ItemStack[] items) { int n = 0; for (ItemStack i : items) if (i != null && i.getType() != Material.AIR) n += i.getAmount(); return n; }
     /** "Diamond Sword, 32 Diamond, Elytra, ..." (the most valuable-looking first) */
+    // ------------------------------------------------------------------ the full inventory, item by item (for deaths)
+    private static final String[] ROMAN = { "", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X" };
+    static String describe(ItemStack it) {
+        StringBuilder b = new StringBuilder(nice(it.getType()));
+        org.bukkit.inventory.meta.ItemMeta m = it.getItemMeta();
+        if (m != null && m.hasDisplayName()) b.append(" \u201C").append(ChatColor.stripColor(m.getDisplayName())).append("\u201D");
+        Map<org.bukkit.enchantments.Enchantment, Integer> en = new LinkedHashMap<>(it.getEnchantments());
+        if (m instanceof org.bukkit.inventory.meta.EnchantmentStorageMeta) en.putAll(((org.bukkit.inventory.meta.EnchantmentStorageMeta) m).getStoredEnchants());
+        if (!en.isEmpty()) { List<String> l = new ArrayList<>(); for (Map.Entry<org.bukkit.enchantments.Enchantment, Integer> x : en.entrySet()) { String n = x.getKey().getKey().getKey(); l.add(niceWords(n) + (x.getKey().getMaxLevel() > 1 || x.getValue() > 1 ? " " + (x.getValue() <= 10 ? ROMAN[x.getValue()] : String.valueOf(x.getValue())) : "")); } b.append(" [").append(String.join(", ", l)).append("]"); }
+        int max = it.getType().getMaxDurability();
+        if (max > 0 && m instanceof org.bukkit.inventory.meta.Damageable) b.append(" (").append(Math.max(0, 100 - ((org.bukkit.inventory.meta.Damageable) m).getDamage() * 100 / max)).append("%)");
+        if (m instanceof org.bukkit.inventory.meta.BlockStateMeta && ((org.bukkit.inventory.meta.BlockStateMeta) m).getBlockState() instanceof org.bukkit.block.ShulkerBox) {
+            ItemStack[] in = ((org.bukkit.block.ShulkerBox) ((org.bukkit.inventory.meta.BlockStateMeta) m).getBlockState()).getInventory().getContents();
+            int n = count(in); b.append(n == 0 ? " {empty}" : " {" + n + " items: " + summary(in) + "}");
+        }
+        return b.toString();
+    }
+    private static String niceWords(String s) { StringBuilder b = new StringBuilder(); for (String w : s.split("_")) { if (w.isEmpty()) continue; if (b.length() > 0) b.append(' '); b.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1)); } return b.toString(); }
+    static com.google.gson.JsonObject detail(Player p) {
+        org.bukkit.inventory.PlayerInventory inv = p.getInventory();
+        com.google.gson.JsonObject o = new com.google.gson.JsonObject();
+        com.google.gson.JsonArray armor = new com.google.gson.JsonArray(); ItemStack[] ar = inv.getArmorContents();
+        for (int i = ar.length - 1; i >= 0; i--) if (ar[i] != null && ar[i].getType() != Material.AIR) armor.add(describe(ar[i]));   // helmet first
+        o.add("armor", armor);
+        ItemStack main = inv.getItemInMainHand(), off = inv.getItemInOffHand();
+        o.addProperty("main", main == null || main.getType() == Material.AIR ? "" : (main.getAmount() > 1 ? main.getAmount() + " " : "") + describe(main));
+        o.addProperty("off", off == null || off.getType() == Material.AIR ? "" : (off.getAmount() > 1 ? off.getAmount() + " " : "") + describe(off));
+        Map<String, Integer> g = new LinkedHashMap<>(); Map<String, Integer> rk = new HashMap<>();
+        for (ItemStack it : inv.getStorageContents()) if (it != null && it.getType() != Material.AIR) { String d = describe(it); g.merge(d, it.getAmount(), Integer::sum); rk.putIfAbsent(d, rank(nice(it.getType())) * 10 + (it.getEnchantments().isEmpty() ? 0 : 5)); }
+        List<String> keys = new ArrayList<>(g.keySet()); keys.sort((a, b) -> Integer.compare(rk.get(b), rk.get(a)));
+        com.google.gson.JsonArray items = new com.google.gson.JsonArray(); for (String k : keys) items.add((g.get(k) > 1 ? g.get(k) + " " : "") + k);
+        o.add("items", items);
+        o.addProperty("level", p.getLevel());
+        return o;
+    }
     static String summary(ItemStack[] items) {
         Map<String, Integer> m = new LinkedHashMap<>();
         for (ItemStack i : items) if (i != null && i.getType() != Material.AIR) m.merge(nice(i.getType()), i.getAmount(), Integer::sum);

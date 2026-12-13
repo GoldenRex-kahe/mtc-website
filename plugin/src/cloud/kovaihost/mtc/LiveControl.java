@@ -67,7 +67,7 @@ final class LiveControl implements Listener {
         JsonObject body = new JsonObject();
         if (ticks % 2 == 0) body.add("players", players());
         if (ticks % 5 == 1) body.add("perf", perf());
-        if (ticks % 30 == 3) body.add("stats", stats());   // Minecraft statistics of everyone online, every minute
+        if (ticks % 30 == 3) body.add("stats", stats(ticks % 150 == 3));   // Minecraft statistics of everyone online, every minute (per block / item / mob every 5 minutes)
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> send(body));
     }
     private JsonArray players() {
@@ -148,7 +148,7 @@ final class LiveControl implements Listener {
         {"dmgDealt", "DAMAGE_DEALT"}, {"dmgTaken", "DAMAGE_TAKEN"}, {"fish", "FISH_CAUGHT"}, {"bred", "ANIMALS_BRED"}, {"trades", "TRADED_WITH_VILLAGER"},
         {"chests", "OPEN_CHEST"}, {"sleep", "SLEEP_IN_BED"}, {"enchant", "ITEM_ENCHANTED"}, {"raids", "RAID_WIN"}, {"sinceDeath", "TIME_SINCE_DEATH"} };
     private static List<Material> BLOCKS, BLOCK_ITEMS;
-    private JsonArray stats() {
+    private JsonArray stats(boolean typed) {
         if (BLOCKS == null) { BLOCKS = new ArrayList<>(); BLOCK_ITEMS = new ArrayList<>();
             for (Material m : Material.values()) { if (m.name().startsWith("LEGACY_") || !m.isBlock()) continue; BLOCKS.add(m); if (m.isItem()) BLOCK_ITEMS.add(m); } }
         JsonArray a = new JsonArray();
@@ -162,7 +162,24 @@ final class LiveControl implements Listener {
             int adv = 0; try { for (Iterator<org.bukkit.advancement.Advancement> it = Bukkit.advancementIterator(); it.hasNext(); ) { org.bukkit.advancement.Advancement ad = it.next();
                 if (ad.getKey().getKey().startsWith("recipes/")) continue; if (p.getAdvancementProgress(ad).isDone()) adv++; } } catch (Throwable ignored) {}
             s.addProperty("adv", adv);
-            JsonObject o = new JsonObject(); o.addProperty("n", p.getName()); o.addProperty("u", p.getUniqueId().toString()); o.addProperty("be", plugin.isBedrock(p)); o.add("s", s);
+            // every statistic Minecraft keeps (the ones without a block / item / mob), by their own names
+            JsonObject all = new JsonObject();
+            for (Statistic st : Statistic.values()) if (st.getType() == Statistic.Type.UNTYPED) try { int v = p.getStatistic(st); if (v != 0) all.addProperty(st.name().toLowerCase(Locale.ROOT), v); } catch (Throwable ignored) {}
+            JsonObject o = new JsonObject(); o.add("all", all);
+            if (typed) {   // per block / item / mob (only what is not zero)
+                JsonObject ty = new JsonObject();
+                String[][] mats = { {"mined", "MINE_BLOCK"}, {"used", "USE_ITEM"}, {"crafted", "CRAFT_ITEM"}, {"broken", "BREAK_ITEM"}, {"picked_up", "PICKUP"}, {"dropped", "DROP"} };
+                for (String[] mt : mats) { JsonObject m = new JsonObject(); Statistic st; try { st = Statistic.valueOf(mt[1]); } catch (Throwable t) { continue; }
+                    for (Material mm : Material.values()) { if (mm.name().startsWith("LEGACY_")) continue; if (st == Statistic.MINE_BLOCK ? !mm.isBlock() : !mm.isItem()) continue;
+                        try { int v = p.getStatistic(st, mm); if (v != 0) m.addProperty(mm.name().toLowerCase(Locale.ROOT), v); } catch (Throwable ignored) {} }
+                    ty.add(mt[0], m); }
+                String[][] ents = { {"killed", "KILL_ENTITY"}, {"killed_by", "ENTITY_KILLED_BY"} };
+                for (String[] et : ents) { JsonObject m = new JsonObject(); Statistic st; try { st = Statistic.valueOf(et[1]); } catch (Throwable t) { continue; }
+                    for (org.bukkit.entity.EntityType tp : org.bukkit.entity.EntityType.values()) { if (!tp.isAlive()) continue; try { int v = p.getStatistic(st, tp); if (v != 0) m.addProperty(tp.name().toLowerCase(Locale.ROOT), v); } catch (Throwable ignored) {} }
+                    ty.add(et[0], m); }
+                o.add("typed", ty);
+            }
+            o.addProperty("n", p.getName()); o.addProperty("u", p.getUniqueId().toString()); o.addProperty("be", plugin.isBedrock(p)); o.add("s", s);
             a.add(o);
         }
         return a;

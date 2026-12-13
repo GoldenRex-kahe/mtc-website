@@ -148,7 +148,9 @@ module.exports = function install(x) {
       const n = low(x.n); if (!n || !x.s || typeof x.s !== 'object') continue;
       const s = {}; for (const [k, v] of Object.entries(x.s)) if (typeof v === 'number' && isFinite(v)) s[k] = v;
       const prev = mcs[n] || { first: now() };
-      mcs[n] = { name: clean(x.n).slice(0, 40), uuid: String(x.u || '').slice(0, 40), be: !!x.be, at: now(), first: prev.first, s };
+      const nums = o => { const r = {}; if (o && typeof o === 'object') for (const [k, v] of Object.entries(o).slice(0, 2000)) if (typeof v === 'number' && isFinite(v) && /^[a-z0-9_]{1,60}$/.test(k)) r[k] = v; return r; };
+      const typed = x.typed && typeof x.typed === 'object' ? Object.fromEntries(['mined', 'used', 'crafted', 'broken', 'picked_up', 'dropped', 'killed', 'killed_by'].map(k => [k, nums(x.typed[k])])) : prev.typed;
+      mcs[n] = { name: clean(x.n).slice(0, 40), uuid: String(x.u || '').slice(0, 40), be: !!x.be, at: now(), first: prev.first, s, all: x.all ? nums(x.all) : prev.all, typed };
       msDirty = true;
       const r = m && m.get(n); if (!r) continue;   // the live event: points are counted from when they first showed up in it
       const st = statOf(r); if (!st.base) st.base = s; st.now = s; dirty = true;
@@ -166,19 +168,23 @@ module.exports = function install(x) {
     const points = Math.round(Object.values(parts).reduce((a, x) => a + x, 0));
     return { points, v, parts };
   }
-  // public: one player's Minecraft statistics and the MTC events they played
-  on('GET', '/api/players/:name', async (req, res, p) => {
-    const n = low(p.name); const x = mcs[n];
+  // admins only: one player's Minecraft statistics (everything Minecraft keeps) and the MTC events they played
+  on('GET', '/api/admin/players/:name', async (req, res, p) => {
+    needAdmin(req); const n = low(p.name); const x = mcs[n];
     const events = [];
     for (const r of D().registrations) { if (r.status !== 'approved') continue; const mc = (mcOf(r.userId, r.username) || {}).mc || r.mc; if (!mc || low(mc) !== n) continue;
       const e = evById(r.eventId); if (!e || e.status === 'draft') continue; const sc = r.stats ? eventScore(r, pointsOf(e)) : null;
       events.push({ title: e.title, slug: e.slug, status: e.status, team: r.team || '', points: sc ? sc.points : null, hours: sc ? Math.round(sc.v.hours * 10) / 10 : null, kills: sc ? sc.v.kills : null, start: e.start || '' }); }
     if (!x && !events.length) throw err(404, 'No Minecraft statistics for that player yet.');
     events.sort((a, b) => String(b.start).localeCompare(String(a.start)));
-    return { name: x ? x.name : p.name, be: x ? x.be : false, uuid: x ? x.uuid : '', at: x ? x.at : '', first: x ? x.first : '', s: x ? x.s : null, dist: x ? Math.round(DIST(x.s) * 10) / 10 : 0, events,
+    return { all: x ? x.all || {} : {}, typed: x ? x.typed || null : null, name: x ? x.name : p.name, be: x ? x.be : false, uuid: x ? x.uuid : '', at: x ? x.at : '', first: x ? x.first : '', s: x ? x.s : null, dist: x ? Math.round(DIST(x.s) * 10) / 10 : 0, events,
       online: Date.now() - live.at < 15e3 && live.players.some(pl => low(pl.n) === n) };
   });
-  on('GET', '/api/players', async () => ({ players: Object.values(mcs).sort((a, b) => (+b.s.play || 0) - (+a.s.play || 0)).slice(0, 200).map(x => ({ name: x.name, be: x.be, play: Math.round((+x.s.play || 0) / 72000 * 10) / 10, at: x.at })) }));
+  on('GET', '/api/admin/players', async (req, res, p, url) => {
+    needAdmin(req); const q = low(url.searchParams.get('q') || ''), on1 = new Set(Date.now() - live.at < 15e3 ? live.players.map(pl => low(pl.n)) : []);
+    const list = Object.entries(mcs).filter(([k, x]) => !q || k.includes(q) || low(x.uuid).startsWith(q)).sort((a, b) => (+b[1].s.play || 0) - (+a[1].s.play || 0));
+    return { total: Object.keys(mcs).length, players: list.slice(0, 300).map(([k, x]) => ({ name: x.name, be: x.be, uuid: x.uuid, play: Math.round((+x.s.play || 0) / 72000 * 10) / 10, deaths: +x.s.deaths || 0, kills: +x.s.pkills || 0, at: x.at, online: on1.has(k) })) };
+  });
 
   // ------------------------------------------------------------------ the plugin's call
   on('POST', '/api/plugin/live', async req => {
@@ -374,5 +380,5 @@ module.exports = function install(x) {
     e.results = rows.slice(0, 10).map((r, i) => ({ place: i + 1, name: r.name, points: String(r[by]) }));   // shown as "N pts" on the event page store.save();
     return { ok: true, results: e.results };
   });
-  return { NO_LOG: ['POST /api/plugin/live', 'GET /api/admin/live', 'GET /api/events/:slug/leaderboard'] };
+  return { NO_LOG: ['POST /api/plugin/live', 'GET /api/admin/live', 'GET /api/events/:slug/leaderboard', 'GET /api/admin/players', 'GET /api/admin/players/:name', 'GET /api/admin/live/logs'] };
 };
