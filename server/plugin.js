@@ -125,7 +125,8 @@ module.exports = function install(x) {
     // backups: the schedule, the Drive sign-in + folder, and buttons pressed on the website
     const ev0 = pickEvent(q('event')), wl = whitelistOf(ev0);
     // staff who can always join (closed server, whitelist): Discord admins / staff role by their website Minecraft name, extra names, LuckPerms groups
-    const staff = { names: [...new Set([...hooks.autoStaff().map(s => s.name), ...(P().staffExtra || [])].map(n => wlName(n, /^[.*]/.test(n) || / /.test(n))).filter(Boolean))], admins: [...new Set(hooks.autoStaff().filter(s => s.admin).map(s => wlName(s.name, /^[.*]/.test(s.name) || / /.test(s.name))))], groups: P().staffGroups || null };
+    const staff = { names: [...new Set([...hooks.autoStaff().map(s => s.name), ...(P().staffExtra || [])].map(n => wlName(n, /^[.*]/.test(n) || / /.test(n))).filter(Boolean))], admins: [...new Set(hooks.autoStaff().filter(s => s.admin).map(s => wlName(s.name, /^[.*]/.test(s.name) || / /.test(s.name))))], groups: P().staffGroups || null,
+      tags: Object.fromEntries(Object.entries(P().staffTags || {}).map(([n, t]) => [wlName(n, /^[.*]/.test(n) || / /.test(n)), t]).filter(([n]) => n)) };   // per person: admin / staff / none
     const whitelist = wl ? { on: true, v: wl.v, msg: wl.msg, ...(q('wlv') === wl.v ? {} : { players: wl.players }) } : { on: false };
     return { ...stateOf(ev0), whitelist, staff, ...hooks.extra(), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, uuid: c.uuid, snap: c.snap, name: c.name, by: c.by })) };
   });
@@ -135,7 +136,7 @@ module.exports = function install(x) {
     needAdmin(req);
     const seen = P().seen || null, slug = seen && seen.slug, e = pickEvent(slug);
     const wl = whitelistOf(e);
-    return { staff: { auto: hooks.autoStaff(), extra: P().staffExtra || [], groups: P().staffGroups || null }, whitelist: e ? { eventId: e.id, title: e.title, on: !!e.autoWhitelist, mode: e.autoWhitelist || '', count: wl ? wl.players.length : 0, extra: e.wlExtra || [] } : null, denied: DEN().slice(0, 15),
+    return { staff: { auto: hooks.autoStaff(), extra: P().staffExtra || [], groups: P().staffGroups || null, tags: P().staffTags || {} }, whitelist: e ? { eventId: e.id, title: e.title, on: !!e.autoWhitelist, mode: e.autoWhitelist || '', count: wl ? wl.players.length : 0, extra: e.wlExtra || [] } : null, denied: DEN().slice(0, 15),
       key: P().key, seen, connected: !!(seen && Date.now() - new Date(seen.at) < 90e3), jar: fs.existsSync(JAR),
       state: stateOf(e), events: D().events.filter(x => x.status !== 'draft').map(x => ({ id: x.id, title: x.title, status: x.status, control: x.serverControl || 'auto', hours: x.hoursFrom && x.hoursTo ? `${hm(x.hoursFrom)} - ${hm(x.hoursTo)}` : '' })) };
   });
@@ -159,6 +160,7 @@ module.exports = function install(x) {
     P().staffExtra = [...new Set(String(b.extra || '').split(/[\n,]+/).map(s => clean(s).trim()).filter(s => /^[.*]?[A-Za-z0-9_ ]{2,20}$/.test(s)))].slice(0, 100);
     const g = String(b.groups || '').split(/[\s,]+/).map(s => s.trim().toLowerCase()).filter(s => /^[a-z0-9_-]{1,36}$/.test(s));
     P().staffGroups = g.length ? [...new Set(g)].slice(0, 30) : null;
+    if (b.tags && typeof b.tags === 'object') P().staffTags = Object.fromEntries(Object.entries(b.tags).map(([n, t]) => [clean(n).trim(), t]).filter(([n, t]) => /^[.*]?[A-Za-z0-9_ ]{2,20}$/.test(n) && ['admin', 'staff', 'none'].includes(t)).slice(0, 200));
     store.save(); return { ok: true };
   });
   on('POST', '/api/admin/plugin/new-key', async req => {

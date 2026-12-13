@@ -77,6 +77,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     private volatile boolean wlOn;
     // staff from the website (Discord admins / staff role by their Minecraft name, extra names) and LuckPerms groups set there
     private volatile Set<String> staffNames = new HashSet<>(), adminNames = new HashSet<>();
+    private volatile Map<String, String> tagOf = new HashMap<>();   // per person from the website: admin / staff / none
     // staff tags in tab and chat, listed first (team names sort the tab list: "!" comes before letters and numbers)
     private static final String ADMIN_TEAM = "mtc!admin", STAFF_TEAM = "mtc!staff";
     private static final String ADMIN_TAG = ChatColor.RED + "" + ChatColor.BOLD + "ADMIN " + ChatColor.RESET, STAFF_TAG = ChatColor.AQUA + "" + ChatColor.BOLD + "STAFF " + ChatColor.RESET;
@@ -218,6 +219,9 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
             Set<String> as = new HashSet<>(); JsonElement aa = stf.getAsJsonObject().get("admins");
             if (aa != null && aa.isJsonArray()) for (JsonElement n : aa.getAsJsonArray()) as.add(n.getAsString().toLowerCase(Locale.ROOT).replace(' ', '_'));
             adminNames = as;
+            Map<String, String> tg = new HashMap<>(); JsonElement tt = stf.getAsJsonObject().get("tags");
+            if (tt != null && tt.isJsonObject()) for (Map.Entry<String, JsonElement> en : tt.getAsJsonObject().entrySet()) tg.put(en.getKey().toLowerCase(Locale.ROOT).replace(' ', '_'), en.getValue().getAsString());
+            tagOf = tg;
             JsonElement ga = stf.getAsJsonObject().get("groups"); List<String> gs = null;
             if (ga != null && ga.isJsonArray()) { gs = new ArrayList<>(); for (JsonElement g : ga.getAsJsonArray()) gs.add(g.getAsString()); }
             staffGroups = gs;
@@ -320,6 +324,10 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     /** staff get the ADMIN (op or a website admin) or STAFF tag instead of a team tag */
     private String staffTeam(Player p) {
         if (stopping || !getConfig().getBoolean("teams.staff-tag", true) || !bypass(p)) return null;
+        String pick = tagOf.get(norm(p.getName()).replace(' ', '_'));
+        if ("none".equals(pick)) return null;
+        if ("admin".equals(pick)) return ADMIN_TEAM;
+        if ("staff".equals(pick)) return STAFF_TEAM;
         return p.isOp() || adminNames.contains(norm(p.getName()).replace(' ', '_')) ? ADMIN_TEAM : STAFF_TEAM;
     }
     String chatTag(Player p) { String t = staffTeam(p); return t == null ? null : t.equals(ADMIN_TEAM) ? ADMIN_TAG : STAFF_TAG; }
