@@ -914,15 +914,47 @@ on('GET', '/api/creators', async (req, res, p, url) => {
 });
 // --- one creator's page: profile, latest YouTube uploads, MTC event history, showcase, activity
 const ytFeeds = new Map();
-const MC_WORDS = /minecraft|\bmcpe\b|\bmc\b|\bsmp\b|bedwars|skywars|skyblock|hypixel|lifesteal|creeper|enderman|ender dragon|\bnether\b|redstone|manhunt|hardcore|speedrun|\bmods?\b|craft|\bbedrock\b|java edition|herobrine|villager|pillager|warden|elytra|netherite|\bmobs?\b/i;
-const TAMIL_MC = /மைன்கிராஃப்ட்|மைன்கிராப்ட்|மைன்கிராஃபட்|மின்கிராஃப்ட்|மைன்கிராஃட்/;
+// ---- is this upload Minecraft? In order: YouTube's own game card under the video ("Minecraft", "Far Cry 5"), then the
+// title (with the channel's own name taken out, so "WolfCraft Tamil" or "Tamil Craft Gaming" never count as Minecraft),
+// then the video's own tags. Only words that really mean Minecraft count; "craft", "mods", "hardcore", "speedrun" and
+// the like are used by every game. The description is never used (channels paste the same blurb under every video).
+const MC_WORDS = /minecraft|\bmcpe\b|\bmcje\b|\bsmp\b|bedwars|skywars|skyblock|hypixel|lifesteal|creeper|enderman|ender dragon|\bnether\b|redstone|herobrine|villagers?\b|pillagers?\b|elytra|netherite|\bpojav/i;
+const TAMIL_MC = /மைன்கிராஃப்ட்|மைன்கிராப்ட்|மைன்கிராஃபட்|மின்கிராஃப்ட்|மைன்கிராஃட்|மைன்க்ராஃப்ட்|மைன்கிராப்/;
 // other games: a title that names one of these is not Minecraft unless it says Minecraft itself
-const OTHER_GAMES = /five\s?m\b|\bgta\b|grand theft auto|\brp\b|roleplay|\bbgmi\b|pubg|free\s?fire|valorant|fortnite|roblox|among us|call of duty|\bcod\b|\bapex\b|clash of clans|clash royale|brawl stars|genshin|\bcs2\b|counter.?strike|rocket league|\bfifa\b|efootball|\bludo\b|forza|red dead|\brdr2?\b|palworld|terraria|stumble guys|minecraft dungeons/i;
-const SAYS_MC = /minecraft|மைன்கிராஃப்ட்|மைன்கிராப்ட்|மின்கிராஃப்ட்/i;
-const isMcText = t => (MC_WORDS.test(t) || TAMIL_MC.test(t)) && (!OTHER_GAMES.test(t) || (SAYS_MC.test(t) && !/minecraft dungeons/i.test(t)));
-// a live stream: the title decides when it names a game; otherwise the stream's tags (never the description, which is often
-// the channel's standard blurb mentioning Minecraft, so FiveM / GTA streams counted)
-const isMcStream = (title, tags) => OTHER_GAMES.test(title) && !SAYS_MC.test(title) ? false : isMcText(title) ? true : OTHER_GAMES.test(tags) ? false : isMcText(tags);
+const OTHER_GAMES = /five\s?m\b|\bgta\b|grand theft auto|\brp\b|roleplay|\bbgmi\b|pubg|free\s?fire|valorant|fortnite|roblox|among us|call of duty|\bcod\b|warzone|\bapex\b|clash of clans|clash royale|brawl stars|genshin|honkai|\bcs2\b|\bcs ?go\b|counter.?strike|rocket league|\bfifa\b|\bea fc\b|efootball|\bludo\b|forza|red dead|\brdr2?\b|palworld|terraria|stumble guys|minecraft dungeons|minecraft legends|far\s?cry|assassin'?s creed|spider.?man|battlefield|\bark\b|ark survival|resident evil|god of war|cyberpunk|elden ring|dark souls|sekiro|hollow knight|stardew|sons of the forest|subnautica|\brust\b|dayz|\bdota\b|league of legends|overwatch|pubg|bloodstrike|blood strike|cod mobile|mobile legends|\bmlbb\b|pokemon|pokémon|\bpalia\b|lethal company|phasmophobia|dead by daylight|\bdbd\b|fall guys|hitman|tomb raider|uncharted|the last of us|watch dogs|need for speed|\bnfs\b|asphalt|euro truck|bus simulator|car simulator|indian bike|\bwwe\b|\bnba\b|cricket|real cricket|chess|\bsims\b|\bschedule i\b|\br\.e\.p\.o\b|chained together|granny|ice scream|hello neighbor|poppy playtime|garten of banban|five nights|\bfnaf\b|bendy|outlast|valheim|7 days to die|\braft\b|no man'?s sky|starfield|fallout|skyrim|the witcher|hogwarts|black myth|wukong|ghost of tsushima|days gone|horizon zero|death stranding|it takes two|split fiction|portal 2|half.?life|garry'?s mod|\bgmod\b|unturned|growtopia|pixel gun|krunker|shell shockers|geometry dash|subway surfers|temple run|hill climb|8 ball|carrom|candy crush|free fire max|pubg mobile|new state|undawn|farlight/i;
+const SAYS_MC = /minecraft|மைன்கிராஃப்ட்|மைன்கிராப்ட்|மின்கிராஃப்ட்|மைன்க்ராஃப்ட்/i;
+const NOT_MC_GAME = /dungeons|legends|story mode|earth/i;
+// "" when there is no game card, else true / false
+const mcGame = game => !game ? '' : /minecraft/i.test(game) && !NOT_MC_GAME.test(game);
+// the channel's own name, its words joined ("TamilCraftGaming") and its @handle / #hashtag are taken out of the text
+const stripChannel = (t, channel) => {
+  let s = ' ' + String(t || '') + ' ';
+  const n = String(channel || '').replace(/[^\p{L}\p{N} ]+/gu, ' ').trim();
+  if (n.length >= 3) for (const v of [n, n.replace(/ +/g, '')]) s = s.replace(new RegExp(v.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ +/g, '[\\s\\-_|]*'), 'giu'), ' ');
+  return s;
+};
+const isMcText = (t, channel) => { const s = stripChannel(t, channel); return (MC_WORDS.test(s) || TAMIL_MC.test(s)) && (!OTHER_GAMES.test(s) || (SAYS_MC.test(s) && !/minecraft (dungeons|legends)/i.test(s))); };
+// the full check for one upload or live stream
+function mcVerdict({ title, tags, game, channel }) {
+  const g = mcGame(game); if (g !== '') return g;                 // 1) YouTube's game card decides
+  const t = stripChannel(title, channel);
+  if (OTHER_GAMES.test(t) && !SAYS_MC.test(t)) return false;      // 2) the title names another game
+  if (isMcText(t)) return true;                                   //    or clearly says Minecraft
+  const tg = stripChannel(String(tags || ''), channel);           // 3) the title names no game: the video's own tags
+  return (SAYS_MC.test(tg) || TAMIL_MC.test(tg)) && !OTHER_GAMES.test(tg.replace(/minecraft (dungeons|legends)/gi, ''));
+}
+const isMcStream = (title, tags, channel, game) => mcVerdict({ title, tags, game, channel });
+// the game card YouTube shows under a gaming video or stream (both the new and the old page layout)
+const ytGameOf = html => { const s = String(html || ''); const m = s.match(/"VIDEO_ATTRIBUTE_IMAGE_STYLE_PORTRAIT","title":"((?:[^"\\]|\\.)+)"/) || s.match(/"richMetadataRenderer":\{"style":"RICH_METADATA_RENDERER_STYLE_BOX_ART"[\s\S]{0,2500}?"title":\{"simpleText":"([^"]+)"/);
+  if (!m) return ''; try { return JSON.parse('"' + m[1] + '"'); } catch { return m[1]; } };
+// one video's page: its game card and tags (used to check each new upload for the creator leaderboard)
+async function ytVideoInfo(id) {
+  const r = await fetch('https://www.youtube.com/watch?v=' + id, { headers: YT_PAGE_HEADERS, signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error('video page ' + r.status);
+  const h = await r.text(), kw = (h.match(/"keywords":\[([^\]]*)\]/) || [])[1] || '';
+  let tags = ''; try { tags = JSON.parse('[' + kw + ']').join(', '); } catch { tags = kw.replace(/"/g, ' '); }
+  return { game: ytGameOf(h), tags, live: /"isLiveContent":true/.test(h) };
+}
 const YT_PAGE_HEADERS = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36', 'Accept-Language': 'en', Cookie: 'SOCS=CAI; CONSENT=PENDING+987' };
 const ytDec = t => String(t || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
 // 1) the channel's RSS feed (cheap and exact, but YouTube answers 404 for some channels and servers)
@@ -935,7 +967,7 @@ async function ytFromFeed(id) {
     const vid = g(/<yt:videoId>([\w-]{11})<\/yt:videoId>/), title = ytDec(g(/<title>([\s\S]*?)<\/title>/));
     return { id: vid, title, published: g(/<published>([^<]+)<\/published>/), views: +g(/<media:statistics views="(\d+)"/) || 0,
       short: /\/shorts\//.test(g(/<link rel="alternate" href="([^"]+)"/)), thumb: `https://i.ytimg.com/vi/${vid}/mqdefault.jpg`,
-      mc: isMcText(title + ' ' + ytDec(g(/<media:description>([\s\S]*?)<\/media:description>/))) };
+      mc: isMcText(title, ytDec(g(/<author>\s*<name>([\s\S]*?)<\/name>/))) };
   }).filter(v => v.id);
 }
 // 2) the channel's videos page: used when the feed fails. It only says "2w ago", so the date is approximate.
@@ -2223,10 +2255,10 @@ on('PUT', '/api/admin/maintenance', async req => {
 const teams = require('./teams')({ on, D, store, err, readBody, needUser, needAdmin, evBy, evById, playOf, alertUser, alertStaff, discord, cfg, mcOf });
 teamOk = teams.teamOk;
 const community = require('./community')({ on, routes, D, store, cfg, err, str, int, isoOrNull, readBody, session, needUser, needAdmin, discord, alertUser, alertStaff, linkRow,
-  evById, evBy, mcOf, edOf, yt, sortEvents, publicCreators, MC_WORDS, isMcText, isMcStream, logErr, esc, playerCard, saveImage, serverStatusOf, sessionOf, gatewayState: () => gateway.state });
+  evById, evBy, mcOf, edOf, yt, sortEvents, publicCreators, MC_WORDS, isMcText, isMcStream, ytGameOf, logErr, esc, playerCard, saveImage, serverStatusOf, sessionOf, gatewayState: () => gateway.state });
 community.NO_LOG.forEach(k => NO_LOG.add(k));
 // the creator leaderboard: a monthly season counted from YouTube uploads (server/creators.js)
-const creatorBoard = require('./creators')({ on, D, store, cfg, err, readBody, needAdmin, discord, publicCreators, ytFromFeed, ytFromPage, logErr });
+const creatorBoard = require('./creators')({ on, D, store, cfg, err, readBody, needAdmin, discord, publicCreators, ytFromFeed, ytFromPage, ytVideoInfo, mcVerdict, logErr });
 creatorBoard.NO_LOG.forEach(k => NO_LOG.add(k));
 // the Minecraft plugin that opens and closes the event server (server/plugin.js)
 const serverPlugin = require('./plugin')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams, alertStaff, mcOf });

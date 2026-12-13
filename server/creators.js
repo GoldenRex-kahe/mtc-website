@@ -5,7 +5,7 @@
 const fs = require('fs'), path = require('path');
 
 module.exports = function install(x) {
-  const { on, D, store, cfg, err, readBody, needAdmin, discord, publicCreators, ytFromFeed, ytFromPage, logErr } = x;
+  const { on, D, store, cfg, err, readBody, needAdmin, discord, publicCreators, ytFromFeed, ytFromPage, ytVideoInfo, mcVerdict, logErr } = x;
   const FILE = path.join(cfg.DATA, 'creatorboard.json');
   let data = { items: {}, seasons: {}, lastMonth: '' };
   try { data = { ...data, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) }; } catch {}
@@ -13,8 +13,8 @@ module.exports = function install(x) {
   const save = () => { dirty = true; };
   setInterval(() => { if (!dirty) return; dirty = false; try { fs.writeFileSync(FILE + '.tmp', JSON.stringify(data)); fs.renameSync(FILE + '.tmp', FILE); } catch (e) { logErr('creator board', e); } }, 30e3).unref();
 
-  const DEF = { on: true, video: 10, stream: 8, short: 3, showcase: 15, dailyCap: 3, showcaseCap: 5, mcOnly: false, announce: true, channel: '' };
-  const CFG = () => ({ ...DEF, ...(D().settings.creatorBoard || {}) });
+  const DEF = { on: true, video: 10, stream: 8, short: 3, showcase: 15, dailyCap: 3, showcaseCap: 5, allGames: false, announce: true, channel: '' };
+  const CFG = () => { const { mcOnly, ...s } = D().settings.creatorBoard || {}; void mcOnly; return { ...DEF, ...s }; };
   const IST = 'Asia/Kolkata';
   const monthOf = t => new Date(t).toLocaleDateString('en-CA', { timeZone: IST }).slice(0, 7);   // "2026-12"
   const dayOf = t => new Date(t).toLocaleDateString('en-CA', { timeZone: IST });
@@ -46,7 +46,23 @@ module.exports = function install(x) {
       data.items[v.id] = { c: c.id, type, at: v.published || new Date().toISOString(), title: String(v.title || '').slice(0, 140), mc: !!v.mc, seen: new Date().toISOString() };
       added++; save();
     }
+    await checkGames(c);
     return added;
+  }
+  // is it Minecraft? Each upload of this month and last month is looked at once on its own page: YouTube's game card
+  // ("Minecraft", "Far Cry 5") decides; without one the title, then the video's own tags (see mcVerdict in app.js)
+  async function checkGames(c) {
+    const now = monthOf(Date.now()), d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); const prev = monthOf(d);
+    for (const [id, v] of Object.entries(data.items)) {
+      if (v.c !== c.id || v.chk || ![now, prev].includes(monthOf(v.at))) continue;
+      try {
+        const info = await ytVideoInfo(id);
+        v.game = String(info.game || '').slice(0, 60); v.mc = mcVerdict({ title: v.title, tags: info.tags, game: info.game, channel: c.name }); v.chk = 1;
+        if (info.live && v.type === 'video') v.type = 'stream';
+        save();
+      } catch (e) { if (!/ 404$/.test(e.message)) break; v.chk = 1; v.mc = false; save(); }   // deleted or private: does not count
+      await new Promise(r => setTimeout(r, 1500));
+    }
   }
   let scanning = false, lastScan = '';
   async function scanAll() {
@@ -64,7 +80,7 @@ module.exports = function install(x) {
     const rows = new Map(), get = id => { if (!rows.has(id)) { const p = byId.get(id) || {}; rows.set(id, { id, name: p.name || 'Creator', logo: p.logo || '', username: p.username || '', points: 0, videos: 0, streams: 0, shorts: 0, showcase: 0, latest: null }); } return rows.get(id); };
     const pts = { video: c.video, stream: c.stream, short: c.short };
     const perDay = new Map();   // creator|day -> uploads counted that day
-    const items = Object.entries(data.items).filter(([, v]) => monthOf(v.at) === ym && byId.has(v.c) && (!c.mcOnly || v.mc))
+    const items = Object.entries(data.items).filter(([, v]) => monthOf(v.at) === ym && byId.has(v.c) && (c.allGames || v.mc))
       .sort((a, b) => pts[b[1].type] - pts[a[1].type] || String(a[1].at).localeCompare(String(b[1].at)));   // the best kind first on a busy day
     for (const [id, v] of items) {
       const k = v.c + '|' + dayOf(v.at), n = perDay.get(k) || 0;
@@ -89,7 +105,9 @@ module.exports = function install(x) {
     if (data.seasons[last]) return;
     const rows = await board(last); if (!rows.length) return;
     data.seasons[last] = { at: new Date().toISOString(), top: rows.slice(0, 10).map(r => ({ id: r.id, name: r.name, logo: r.logo, points: r.points, videos: r.videos, streams: r.streams, shorts: r.shorts, showcase: r.showcase })) };
-    const wins = D().settings.creatorWins = D().settings.creatorWins || {}; wins[rows[0].id] = (wins[rows[0].id] || 0) + 1; store.save(); save();
+    const wins = D().settings.creatorWins = D().settings.creatorWins || {}; wins[rows[0].id] = (wins[rows[0].id] || 0) + 1;
+    D().settings.creatorChamp = { id: rows[0].id, month: last };   // the Creator of the month badge moves to the new winner
+    store.save(); save();
     const c = CFG(), ch = c.channel || cfg.announceChannel;
     if (c.announce && ch && discord.ready()) {
       const medal = ['🥇', '🥈', '🥉'];
@@ -108,7 +126,7 @@ module.exports = function install(x) {
     const c = CFG();
     const end = new Date(new Date(cur + '-01T00:00:00+05:30').getTime()); end.setMonth(end.getMonth() + 1);
     return { month: ym, name: monthName(ym), current: ym === cur, endsAt: end.toISOString(), rows,
-      points: { video: c.video, stream: c.stream, short: c.short, showcase: c.showcase, dailyCap: c.dailyCap, mcOnly: c.mcOnly },
+      points: { video: c.video, stream: c.stream, short: c.short, showcase: c.showcase, dailyCap: c.dailyCap, mcOnly: !c.allGames },
       hall: Object.entries(data.seasons).sort((a, b) => b[0].localeCompare(a[0])).slice(0, 24).map(([m, s]) => ({ month: m, name: monthName(m), winners: s.top.slice(0, 3) })),
       months: [cur, ...Object.keys(data.seasons).filter(m => m !== cur).sort().reverse()] };
   });
@@ -117,9 +135,9 @@ module.exports = function install(x) {
   on('PUT', '/api/admin/creator-board', async req => {
     needAdmin(req); const b = await readBody(req), n = (v, lo, hi, d) => { const k = Math.round(+v); return isFinite(k) ? Math.max(lo, Math.min(hi, k)) : d; };
     D().settings.creatorBoard = { on: b.on !== false, video: n(b.video, 0, 100, 10), stream: n(b.stream, 0, 100, 8), short: n(b.short, 0, 100, 3), showcase: n(b.showcase, 0, 100, 15),
-      dailyCap: n(b.dailyCap, 0, 20, 3), showcaseCap: n(b.showcaseCap, 0, 50, 5), mcOnly: !!b.mcOnly, announce: b.announce !== false, channel: /^\d{15,}$/.test(String(b.channel || '')) ? String(b.channel) : '' };
+      dailyCap: n(b.dailyCap, 0, 20, 3), showcaseCap: n(b.showcaseCap, 0, 50, 5), allGames: !!b.allGames, announce: b.announce !== false, channel: /^\d{15,}$/.test(String(b.channel || '')) ? String(b.channel) : '' };
     store.save(); return { ok: true, cfg: CFG() };
   });
   on('POST', '/api/admin/creator-board/scan', async req => { needAdmin(req); if (scanning) throw err(409, 'Already checking YouTube.'); scanAll().catch(() => {}); return { ok: true }; });
-  return { NO_LOG: ['GET /api/creator-board'], _test: { data, board, rollover, scanOne } };
+  return { NO_LOG: ['GET /api/creator-board'], _test: { data, board, rollover, scanOne, checkGames } };
 };

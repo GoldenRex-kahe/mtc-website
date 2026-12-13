@@ -282,14 +282,14 @@
       <div class="fields">${num('video', '🎬 Points per video', 100)}${num('stream', '🔴 Points per live stream', 100)}${num('short', '⚡ Points per short', 100)}${num('showcase', '📸 Points per MTC showcase upload', 100)}
         ${num('dailyCap', 'Uploads counted per day (0 = no limit)', 20)}${num('showcaseCap', 'Showcase uploads counted per month', 50)}
         <div><label for="cb_ch">Announce the winners in</label><select id="cb_ch"><option value="">The announcements channel</option></select></div></div>
-      <label class="row" style="gap:8px;margin:10px 0 0"><input type="checkbox" id="cb_mc"${c.mcOnly ? ' checked' : ''}> Only Minecraft uploads count</label>
+      <label class="row" style="gap:8px;margin:10px 0 0"><input type="checkbox" id="cb_all"${c.allGames ? ' checked' : ''}> Count every game, not only Minecraft <span class="soft small">(off = Minecraft only, checked with YouTube's game tag on each video)</span></label>
       <label class="row" style="gap:8px;margin:6px 0 0"><input type="checkbox" id="cb_ann"${c.announce ? ' checked' : ''}> Announce the winners in Discord every month</label>
       <div class="row" style="margin-top:12px"><span class="soft small grow">${a.items} uploads seen${a.lastScan ? ' · last checked ' + esc(new Date(a.lastScan).toLocaleString()) : ''}${a.scanning ? ' · checking now…' : ''}</span>
         <button class="btn grey sm" id="cb_scan" type="button">CHECK YOUTUBE NOW</button><button class="btn sm" id="cb_save" type="button">SAVE</button></div>
       <h3 style="margin-top:16px">${esc(lb.name).toUpperCase()}</h3>
       ${lb.rows.length ? `<ol class="lbmini">${lb.rows.slice(0, 10).map(r => `<li><b>#${r.rank}</b> ${esc(r.name)} <span class="soft small">${r.videos} videos · ${r.streams} streams · ${r.shorts} shorts</span><span class="pts">${r.points}</span></li>`).join('')}</ol>` : '<p class="soft small">No uploads counted yet this month.</p>'}`;
     api('/api/admin/discord/meta').then(m => { const sel = box.querySelector('#cb_ch'); (m.channels || []).forEach(ch => sel.insertAdjacentHTML('beforeend', `<option value="${ch.id}"${ch.id === c.channel ? ' selected' : ''}># ${esc(ch.name)}</option>`)); }).catch(() => {});
-    box.querySelector('#cb_save').onclick = () => api('/api/admin/creator-board', { method: 'PUT', body: { on: box.querySelector('#cb_on').checked, mcOnly: box.querySelector('#cb_mc').checked, announce: box.querySelector('#cb_ann').checked, channel: box.querySelector('#cb_ch').value,
+    box.querySelector('#cb_save').onclick = () => api('/api/admin/creator-board', { method: 'PUT', body: { on: box.querySelector('#cb_on').checked, allGames: box.querySelector('#cb_all').checked, announce: box.querySelector('#cb_ann').checked, channel: box.querySelector('#cb_ch').value,
       ...Object.fromEntries(['video', 'stream', 'short', 'showcase', 'dailyCap', 'showcaseCap'].map(k => [k, +box.querySelector('#cb_' + k).value])) } }).then(() => { toast('Saved.'); creatorBoardCard(box); }).catch(x => toast(x.message, true));
     box.querySelector('#cb_scan').onclick = () => api('/api/admin/creator-board/scan', { method: 'POST' }).then(() => { toast('Checking every creator\'s channel. This takes a minute or two.'); setTimeout(() => creatorBoardCard(box), 60e3); }).catch(x => toast(x.message, true));
   }

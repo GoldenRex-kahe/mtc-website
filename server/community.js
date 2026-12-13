@@ -7,7 +7,7 @@ const fs = require('fs'), path = require('path');
 
 module.exports = function install(x) {
   const { on, routes, D, store, cfg, err, str, int, isoOrNull, readBody, session, needUser, needAdmin, discord, alertUser, alertStaff, linkRow,
-    evById, evBy, mcOf, edOf, yt, sortEvents, publicCreators, MC_WORDS, isMcText, isMcStream, logErr, esc, playerCard, saveImage, serverStatusOf, sessionOf } = x;
+    evById, evBy, mcOf, edOf, yt, sortEvents, publicCreators, MC_WORDS, isMcText, isMcStream, ytGameOf, logErr, esc, playerCard, saveImage, serverStatusOf, sessionOf } = x;
   const now = store.now, id = store.id;
   const S = () => D().settings;
   const list = k => (D()[k] = D()[k] || []);
@@ -195,7 +195,7 @@ module.exports = function install(x) {
     ['champion', '🥇', 'Season champion', 'Finished a season in first place', '#e0b528', s => s.champion],
     ['reliable', '✅', 'Reliable', 'Played 3+ events and never missed one', '#2f6b2a', s => s.events >= 3 && !s.noShows],
     ['creator', '⭐', 'Verified creator', 'A verified MTC creator', '#F7931E', s => s.creator],
-    ['cotm', '🎬', 'Creator of the month', 'Won a monthly season of the creator leaderboard', '#c9302c', s => s.cotm >= 1],
+    ['cotm', '🎬', 'Creator of the month', 'Won last month\'s creator leaderboard (moves to the next winner)', '#c9302c', s => s.cotm],
     ['showcase', '📸', 'In the showcase', 'Shared a screenshot or video', '#8a3d63', s => s.media >= 1],
     ['ideas', '💡', 'Idea maker', 'Suggested an event that MTC ran', '#5b3d8a', s => s.ideas >= 1],
   ];
@@ -214,7 +214,7 @@ module.exports = function install(x) {
     // creator profiles are saved under the Discord ID or the Discord username: the badge shows as soon as an admin verifies the channel
     const un = String(u.username || (discord.cachedMember(uid) || {}).username || '').toLowerCase(), prof = ex[uid] || (un && ex[un]);
     st.creator = !!(prof && prof.verified === true);
-    st.cotm = (S().creatorWins || {})[uid] || 0;
+    st.cotm = !!S().creatorChamp && S().creatorChamp.id === uid;
     st.media = D().media.filter(m => m.status === 'approved' && m.userId === uid).length;
     st.ideas = list('suggestions').filter(s => s.userId === uid && s.status === 'done').length;
     const auto = AUTO.filter(a => a[5](st)).map(([key, icon, name, desc, color]) => ({ key, icon, image: autoArt(key), name, desc, color, auto: true }));
@@ -859,7 +859,7 @@ module.exports = function install(x) {
     Cookie: 'SOCS=CAI; CONSENT=PENDING+987' };   // skips YouTube's cookie-consent page that data-centre addresses often get
   const decode = t => String(t || '').replace(/&amp;/g, '&').replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>');
   // the game card YouTube shows under a gaming video or stream ("Minecraft", "Grand Theft Auto V"...)
-  const ytGame = html => { const m = String(html).match(/"richMetadataRenderer":\{"style":"RICH_METADATA_RENDERER_STYLE_BOX_ART"[\s\S]{0,2500}?"title":\{"simpleText":"([^"]+)"/); return m ? decode(m[1]) : ''; };
+  const ytGame = html => decode(ytGameOf(html));
   async function checkLive(c) {
     const base = String((c.socials || {}).youtube || '').replace(/\/+$/, '').replace(/\/(videos|featured|streams|shorts)$/, '');
     if (!base) return;
@@ -883,7 +883,7 @@ module.exports = function install(x) {
       // The description is not used: many creators paste their channel blurb ("Minecraft videos every week...") under
       // every stream, which made FiveM and GTA streams count.
       const game = ytGame(html);   // YouTube rarely sends the game card to servers now; used when it does
-      const isMc = game ? /minecraft/i.test(game) && !/dungeons|legends|story mode|earth/i.test(game) : isMcStream(title, tags);
+      const isMc = isMcStream(title, tags, c.name, game);
       if (isMc) {
         const was = live.get(c.id); if (!was) console.log(`[live] ${c.name} is live: ${title}`);
         live.set(c.id, { videoId: vid, title, since: was && was.videoId === vid ? was.since : now(), creator: { id: c.id, username: c.username, name: c.name, logo: c.logo } });
