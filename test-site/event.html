@@ -201,7 +201,7 @@ async function load() {
   catch (e) { $('#main').innerHTML = `<h1>Event not found</h1><p class="soft">${esc(e.message)}</p><a class="btn" href="/#events">ALL EVENTS</a>`; return; }
   const e = d.event, u = who.user;
   document.title = e.title + ' | MTC';
-  if (e.slug && e.slug !== slug) { try { history.replaceState(null, '', '/event.html?slug=' + encodeURIComponent(e.slug) + location.hash); } catch {} }   // opened by an old address: show the current one
+  if (e.slug && e.slug !== slug) { try { history.replaceState(null, '', '/event?slug=' + encodeURIComponent(e.slug) + location.hash); } catch {} }   // opened by an old address: show the current one
   const days = e.days ? `<div class="days" aria-label="${e.daysPlayed || e.days} of ${e.days} days played">${Array.from({length: e.days}, (_, i) =>
       `<i class="${(e.status === 'cancelled' || e.status === 'unsuccessful') && i >= e.daysPlayed ? 'x' : (e.status === 'completed' || i < e.daysPlayed ? 'on' : '')}"></i>`).join('')}</div>` : '';
   const slots = e.slots ? `${e.taken} / ${e.slots} slots taken` : (e.taken ? e.taken + ' registered' : '');
@@ -458,7 +458,7 @@ async function teamPanel(e, box, view) {
   const my = v.teams.find(t => t.id === v.mine.teamId), lead = v.mine.role === 'captain' || v.mine.role === 'vice', cap = v.mine.role === 'captain', open = v.editOpen;
   const act = (body, okMsg, ask) => { if (ask && !confirm(ask)) return; api('/api/events/' + encodeURIComponent(e.slug) + '/team', {method: 'POST', body}).then(r => { toast(okMsg || r.msg); teamPanel(e, box, r); }).catch(x => toast(x.message, true)); };
   const roleTag = r => r === 'captain' ? '<span class="badge approved" title="Captain">👑 CAPTAIN</span>' : r === 'vice' ? '<span class="badge pending" title="Vice-captain">⭐ VICE</span>' : '';
-  const link = my && my.code ? location.origin + '/event.html?slug=' + encodeURIComponent(e.slug) + '&team=' + encodeURIComponent(my.code) + '#reg' : '';
+  const link = my && my.code ? location.origin + '/event?slug=' + encodeURIComponent(e.slug) + '&team=' + encodeURIComponent(my.code) + '#reg' : '';
   const asked = v.mine.requestTo && v.teams.find(t => t.id === v.mine.requestTo);
   box.innerHTML = `<div class="tm-panel" id="team"><h3 style="margin:16px 0 6px">👥 YOUR TEAM</h3>
     ${v.editUntil ? `<p class="soft small">${open ? 'Team changes close' : 'Team changes closed'} <b>${esc(fmtWhen(v.editUntil))}</b>.</p>` : ''}
@@ -534,7 +534,7 @@ async function regBox(e, mine, u, who) {
     return;
   }
   if (u.needsSetup) {
-    box.innerHTML = `<h2>JOIN THIS EVENT</h2><p class="soft">Add your Minecraft username first, so your name and skin show in the player list.</p><a class="btn" href="/account.html">FINISH SETTING UP</a>`;
+    box.innerHTML = `<h2>JOIN THIS EVENT</h2><p class="soft">Add your Minecraft username first, so your name and skin show in the player list.</p><a class="btn" href="/account">FINISH SETTING UP</a>`;
     return;
   }
   const full = e.slots && e.taken >= e.slots;

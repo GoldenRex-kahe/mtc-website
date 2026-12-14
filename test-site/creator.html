@@ -196,7 +196,7 @@ async function load() {
         <div class="card"><div class="row" style="margin-bottom:12px"><h2 style="margin:0;margin-right:auto">LATEST ON YOUTUBE</h2>${c.socials.youtube ? `<a class="btn sm" href="${esc(c.socials.youtube)}?sub_confirmation=1" target="_blank" rel="noopener">SUBSCRIBE</a>` : ''}</div>
           ${ytTabs(d.youtube || {}, c)}</div>
         <div class="card"><h2>MTC EVENTS</h2>${d.events.length ? `<div class="evs">${d.events.map(e => { const role = !e.confirmed ? 'Waiting for confirmation' : e.status === 'open' || e.status === 'soon' ? 'Registered' : e.status === 'live' ? 'Playing now' : e.status === 'cancelled' ? 'Was in it' : e.status === 'unsuccessful' ? 'Played (unsuccessful)' : 'Played';
-            return `<a class="ev${e.status === 'cancelled' || e.status === 'unsuccessful' ? ' dim' : ''}" href="/event.html?slug=${encodeURIComponent(e.slug)}">
+            return `<a class="ev${e.status === 'cancelled' || e.status === 'unsuccessful' ? ' dim' : ''}" href="/event?slug=${encodeURIComponent(e.slug)}">
             <div class="bn" style="${e.banner ? bannerStyle({...e, bannerFit: 'contain', bannerPos: '50% 50%'}) : 'background:linear-gradient(120deg,#3a1f08,#21160D)'}"></div>
             <div class="tx"><b>${esc(e.title)}</b><span class="meta">${esc(e.start ? new Intl.DateTimeFormat('en-IN', {day: 'numeric', month: 'short', year: 'numeric'}).format(new Date(e.start)) : e.dateLabel || '')}${e.team ? ' · Team ' + esc(e.team) : ''}</span>
               <div class="chips">${badge(e.status)}<span class="role">${esc(role)}</span></div></div>
@@ -209,15 +209,15 @@ async function load() {
         <div class="card"><h2>RECENT ACTIVITY</h2>${d.activity.length ? `<ul class="tl">${d.activity.map(a => `<li><span class="ic" aria-hidden="true">${a.icon}</span><div>${a.link ? `<a href="${esc(a.link)}">${esc(a.text)}</a>` : esc(a.text)}<small>${esc(ago(a.at))}</small></div></li>`).join('')}</ul>` : '<p class="soft">Nothing yet.</p>'}</div>
       </div>
     </div>
-    <nav class="navc" aria-label="Other creators">${d.prev ? `<a href="/creator.html?u=${encodeURIComponent(d.prev.username)}"><span>←</span><img src="${esc(d.prev.logo)}" alt="" referrerpolicy="no-referrer">${esc(d.prev.name)}</a>` : '<span></span>'}
+    <nav class="navc" aria-label="Other creators">${d.prev ? `<a href="/creator?u=${encodeURIComponent(d.prev.username)}"><span>←</span><img src="${esc(d.prev.logo)}" alt="" referrerpolicy="no-referrer">${esc(d.prev.name)}</a>` : '<span></span>'}
       <a href="/#creators">ALL ${d.total} CREATORS</a>
-      ${d.next ? `<a href="/creator.html?u=${encodeURIComponent(d.next.username)}">${esc(d.next.name)}<img src="${esc(d.next.logo)}" alt="" referrerpolicy="no-referrer"><span>→</span></a>` : '<span></span>'}</nav>`;
+      ${d.next ? `<a href="/creator?u=${encodeURIComponent(d.next.username)}">${esc(d.next.name)}<img src="${esc(d.next.logo)}" alt="" referrerpolicy="no-referrer"><span>→</span></a>` : '<span></span>'}</nav>`;
 
   document.querySelectorAll('.vid').forEach(b => b.onclick = () => play(b.dataset.v, b.dataset.t));
   if (fv) $('#feat').onclick = () => { $('#feat').innerHTML = `<iframe src="https://www.youtube-nocookie.com/embed/${fv}?autoplay=1" title="Featured video" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>`; };
   if ($('#gal')) MTC.bindGallery($('#gal'), d.media);
   if ($('#copyMc')) $('#copyMc').onclick = () => { navigator.clipboard?.writeText(c.mc); toast('Minecraft username copied.'); };
-  $('#share').onclick = () => { navigator.clipboard?.writeText(location.origin + '/creator.html?u=' + encodeURIComponent(c.username)); toast('Profile link copied.'); };
+  $('#share').onclick = () => { navigator.clipboard?.writeText(location.origin + '/creator?u=' + encodeURIComponent(c.username)); toast('Profile link copied.'); };
   if (c.skin && window.skinview3d) skin(c.skin);
 }
 // ---- the player in the lobby: faces you, breathes, and plays a random emote every few seconds

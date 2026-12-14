@@ -3,7 +3,7 @@
    A closed video stays closed for that visitor until the admins set a new one. */
 (function () {
   'use strict';
-  if (/\/admin\.html$/.test(location.pathname) || window.__mtcPromo) return; window.__mtcPromo = true;
+  if (/\/admin(\.html)?$/.test(location.pathname) || window.__mtcPromo) return; window.__mtcPromo = true;
   const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const store = { get: k => { try { return localStorage.getItem(k); } catch { return null; } }, set: (k, v) => { try { localStorage.setItem(k, v); } catch {} } };
   const ICON = {
@@ -55,7 +55,7 @@
         <div class="mp-btns"><button type="button" data-a="big" aria-label="Make bigger" title="Make bigger">${ICON.big}</button><button type="button" data-a="min" aria-label="Minimise" title="Minimise">${ICON.min}</button><button type="button" data-a="close" aria-label="Close" title="Close">${ICON.close}</button></div></div>
       <div class="mp-vid"><iframe src="${esc(src)}" title="${esc(p.title || p.label)}" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen loading="lazy"></iframe>
         <button type="button" class="mp-sound" data-a="sound" aria-pressed="false">${ICON.soundOff}<span>Tap for sound</span></button></div>
-      ${p.link ? `<a class="mp-link" href="${esc(p.link)}"${/^https?:/.test(p.link) && !p.link.startsWith(location.origin) ? ' target="_blank" rel="noopener"' : ''}>${esc(p.linkLabel || 'Learn more')} &rarr;</a>` : ''}
+      ${p.link ? `<a class="mp-link" href="${esc(String(p.link).replace(/^(\/|https?:\/\/[^/]*mtc\.kovaihost\.cloud\/)(event|creator|leaderboard|community|apply|account|about)\.html/, '$1$2'))}"${/^https?:/.test(p.link) && !p.link.startsWith(location.origin) ? ' target="_blank" rel="noopener"' : ''}>${esc(p.linkLabel || 'Learn more')} &rarr;</a>` : ''}
       <button type="button" class="mp-pill" data-a="open" aria-label="Show the ${label.toLowerCase()} video">${ICON.play}${label}</button>`;
     document.body.appendChild(box);
     const frame = box.querySelector('iframe'), cmd = (func, args = []) => { try { frame.contentWindow.postMessage(JSON.stringify({ event: 'command', func, args }), '*'); } catch {} };

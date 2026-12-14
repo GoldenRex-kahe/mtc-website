@@ -113,16 +113,21 @@ module.exports = function install(x) {
       const medal = ['🥇', '🥈', '🥉'];
       discord.send(ch, { embeds: [{ title: `🎬 Creators of ${monthName(last)}`, color: 0xF7931E,
         description: `Thanks to every MTC creator who made something this month!\n\n${rows.slice(0, 3).map((r, i) => `${medal[i]} **${r.name}** · ${r.points} points\n${[[r.videos, 'video'], [r.streams, 'stream'], [r.shorts, 'short']].filter(x => x[0]).map(([n, w]) => n + ' ' + w + (n === 1 ? '' : 's')).concat(r.showcase ? [r.showcase + ' showcase'] : []).join(' · ')}`).join('\n\n')}\n\nA new month has started: every upload counts again from zero.`,
-        footer: { text: 'Counted from uploads, not subscribers · MTC Creator leaderboard' }, url: cfg.publicUrl + '/leaderboard.html?tab=creators' }], allowed_mentions: { parse: [] } }).catch(e => logErr('creator month announce', e));
+        footer: { text: 'Counted from uploads, not subscribers · MTC Creator leaderboard' }, url: cfg.publicUrl + '/leaderboard?tab=creators' }], allowed_mentions: { parse: [] } }).catch(e => logErr('creator month announce', e));
     }
   }
   setInterval(() => rollover().catch(e => logErr('creator rollover', e)), 10 * 60e3).unref(); setTimeout(() => rollover().catch(() => {}), 20e3);
 
+  // ---- this month's board, kept for link previews (they are built without waiting); refreshed by the page and every 10 minutes
+  const latest = { name: '', rows: [], endsAt: '' };
+  async function refreshLatest() { const ym = monthOf(Date.now()), rows = await board(ym); Object.assign(latest, { name: monthName(ym), rows: rows.slice(0, 10), hall: Object.entries(data.seasons).sort((a, b) => b[0].localeCompare(a[0]))[0] || null }); }
+  setTimeout(() => refreshLatest().catch(() => {}), 15e3); setInterval(() => refreshLatest().catch(() => {}), 10 * 60e3).unref();
   // ---- public
   on('GET', '/api/creator-board', async (req, res, p, url) => {
     const cur = monthOf(Date.now()), q = String(url.searchParams.get('month') || ''), ym = /^\d{4}-\d\d$/.test(q) ? q : cur;
     const saved = data.seasons[ym];
     const rows = ym !== cur && saved ? saved.top.map((r, i) => ({ ...r, rank: i + 1 })) : (await board(ym)).slice(0, 100);
+    if (ym === cur) Object.assign(latest, { name: monthName(ym), rows: rows.slice(0, 10) });
     const c = CFG();
     const end = new Date(new Date(cur + '-01T00:00:00+05:30').getTime()); end.setMonth(end.getMonth() + 1);
     return { month: ym, name: monthName(ym), current: ym === cur, endsAt: end.toISOString(), rows,
@@ -139,5 +144,5 @@ module.exports = function install(x) {
     store.save(); return { ok: true, cfg: CFG() };
   });
   on('POST', '/api/admin/creator-board/scan', async req => { needAdmin(req); if (scanning) throw err(409, 'Already checking YouTube.'); scanAll().catch(() => {}); return { ok: true }; });
-  return { NO_LOG: ['GET /api/creator-board'], _test: { data, board, rollover, scanOne, checkGames } };
+  return { latest: () => latest, monthName, NO_LOG: ['GET /api/creator-board'], _test: { data, board, rollover, scanOne, checkGames } };
 };

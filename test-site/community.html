@@ -157,7 +157,7 @@ async function ideas() {
 async function teams() {
   const d = await api('/api/lfg'); const box = $('#cp');
   box.innerHTML = d.events.length ? `<p class="soft">Team events taking sign-ups. Post on the event page to look for a team, or to find players for yours.</p>` + d.events.map(e => `<div class="card"><div class="row"><h2 style="margin:0;flex:1">${esc(e.title)}</h2><span class="soft small">teams of ${e.teamSize}</span>
-      <a class="btn sm" href="/event.html?slug=${encodeURIComponent(e.slug)}#teamfinder">POST IN THE TEAM FINDER</a></div>
+      <a class="btn sm" href="/event?slug=${encodeURIComponent(e.slug)}#teamfinder">POST IN THE TEAM FINDER</a></div>
       ${e.posts.length ? `<div class="list" style="margin-top:12px">${e.posts.map(l => `<div class="item lfg">${face(l)}<div class="grow"><b class="mtc-user">${esc(l.kind === 'team' ? l.team : l.name)}</b> <span class="badge ${l.kind === 'team' ? 'live' : 'pending'}">${l.kind === 'team' ? `NEEDS ${l.need}` : 'LOOKING FOR A TEAM'}</span><br><span class="soft small">${l.kind === 'team' ? 'Team of ' + esc(l.name) + ' · ' : ''}${esc(l.note)}</span></div>${l.contact ? `<a class="btn discord sm" href="${esc(l.contact)}" target="_blank" rel="noopener">MESSAGE ON DISCORD</a>` : ''}</div>`).join('')}</div>` : '<p class="soft small" style="margin-top:10px">No posts yet.</p>'}</div>`).join('')
     : '<div class="card"><p class="soft">No team events taking sign-ups right now.</p></div>';
 }

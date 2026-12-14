@@ -617,7 +617,7 @@ html,body{max-width:100%;overflow-x:clip}
 <section class="sec" id="events">
   <h2 class="reveal">MONTHLY EVENTS</h2>
   <p class="lead reveal">Every month, one big event. Some go perfectly. One didn't, and we fixed what broke.</p>
-  <a class="pollcta" id="pollCta" href="/community.html" hidden></a>
+  <a class="pollcta" id="pollCta" href="/community" hidden></a>
   <div class="news" id="news" hidden></div>
   <div class="timeline" id="evList"><p class="soft">Loading events...</p></div>
 </section>
@@ -641,7 +641,7 @@ html,body{max-width:100%;overflow-x:clip}
   <p class="lead reveal" id="cmLead">The MTC creators who made the most this month. Counted from their Minecraft uploads, not subscribers.</p>
   <div class="cm-ends" id="cmEnds" hidden></div>
   <div class="cm-pod" id="cmPod"></div>
-  <div class="cm-cta"><a class="btn ghost" href="/leaderboard.html?tab=creators">FULL CREATOR LEADERBOARD &gt;</a></div>
+  <div class="cm-cta"><a class="btn ghost" href="/leaderboard?tab=creators">FULL CREATOR LEADERBOARD &gt;</a></div>
 </section>
 
 <section class="sec" id="creators">
@@ -681,9 +681,9 @@ html,body{max-width:100%;overflow-x:clip}
     <div class="abcard reveal l">
       <h3>HOW TO TAKE PART</h3>
       <ol class="steps">
-        <li><div><b>Apply to join</b><span>Send your YouTube channel on our <a class="join-link" href="/apply.html">application page</a>. Once an admin approves it, you get your own Discord invite.</span></div></li>
+        <li><div><b>Apply to join</b><span>Send your YouTube channel on our <a class="join-link" href="/apply">application page</a>. Once an admin approves it, you get your own Discord invite.</span></div></li>
         <li><div><b>Get the Creator role</b><span>Ask an admin. It is for people who make Minecraft videos.</span></div></li>
-        <li><div><b>Log in here with Discord</b><span>Add your YouTube channel on <a href="/account.html">your account</a>. Once an admin verifies it you appear in Creators.</span></div></li>
+        <li><div><b>Log in here with Discord</b><span>Add your YouTube channel on <a href="/account">your account</a>. Once an admin verifies it you appear in Creators.</span></div></li>
         <li><div><b>Register for the next event</b><span>Open the event and press Register. Admins confirm places.</span></div></li>
         <li><div><b>Share your video</b><span>After the event, add your screenshots or YouTube video to the showcase.</span></div></li>
       </ol>
@@ -724,7 +724,7 @@ html,body{max-width:100%;overflow-x:clip}
   <div id="closeIn">
     <h2>BUILD THE NEXT <em>EVENT</em> WITH US</h2>
     <p>Join the Discord, get the Creator role, and be on the next showcase.</p>
-    <a class="btn join-link" href="/apply.html">APPLY TO JOIN</a>
+    <a class="btn join-link" href="/apply">APPLY TO JOIN</a>
   </div>
 </section>
 <div class="modal" id="modal" role="dialog" aria-modal="true" aria-label="Creator profile">
@@ -766,7 +766,7 @@ html,body{max-width:100%;overflow-x:clip}
     const show=()=>{const s=Math.max(0,(end-Date.now())/1e3);el.innerHTML=`⏳ This season ends in <b>${Math.floor(s/86400)}d ${Math.floor(s%86400/3600)}h ${Math.floor(s%3600/60)}m</b>`};show();setInterval(show,30e3)}
   const made=r=>[[r.videos,'video'],[r.streams,'stream'],[r.shorts,'short']].filter(x=>x[0]).map(([n,w])=>n+' '+w+(n===1?'':'s')).join(' · ');
   const order=[1,0,2].filter(i=>rows[i]);
-  document.getElementById('cmPod').innerHTML=order.map(i=>{const r=rows[i],k=i+1,href=r.username?'/creator.html?u='+encodeURIComponent(r.username):'/leaderboard.html?tab=creators';
+  document.getElementById('cmPod').innerHTML=order.map(i=>{const r=rows[i],k=i+1,href=r.username?'/creator?u='+encodeURIComponent(r.username):'/leaderboard?tab=creators';
     return `<a class="cm-p r${k}" href="${href}" aria-label="#${k} ${esc(r.name)}, ${r.points} points"><div class="cm-crown" aria-hidden="true">${k===1?'♛':''}</div><canvas data-skin="${esc(r.skin||'/api/skin/Steve')}" data-k="${k}"></canvas>
       <div class="cm-nm">${r.logo?`<img src="${esc(r.logo)}" alt="" referrerpolicy="no-referrer" loading="lazy">`:''}<span>${esc(r.name)}</span></div><div class="cm-pt">${r.points} PTS</div><div class="cm-made">${esc(made(r))}</div><div class="cm-step">${k}</div></a>`}).join('');
   if(typeof skinview3d==='undefined')return;
@@ -808,7 +808,7 @@ const planes=[...document.querySelectorAll('.hero .plane[data-speed]')];
 /* marquee */
 $('#mq').textContent=Array(6).fill('MINECRAFT TAMIL COMMUNITY   ✦   MONTHLY EVENTS   ✦   CREATORS   ✦   SHOWCASE   ✦   ').join('');
 
-/* events, from the database (admins manage them on /admin.html) */
+/* events, from the database (admins manage them on /admin) */
 const escH=t=>String(t==null?'':t).replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
 const TAGS={soon:['soon','COMING SOON'],open:['open','REGISTRATION OPEN'],live:['live','LIVE NOW'],completed:['good','COMPLETED'],unsuccessful:['warn','UNSUCCESSFUL'],cancelled:['bad','CANCELLED']};
 const evWhen=e=>e.start?new Date(e.start).toLocaleString('en-IN',{day:'numeric',month:'short',year:'numeric',hour:'numeric',minute:'2-digit'}):(e.dateLabel||'Date to be announced');
@@ -817,7 +817,7 @@ setInterval(()=>{if(!countdownTo||!$('#d'))return;const t=Math.max(0,countdownTo
   $('#d').textContent=p(Math.floor(t/864e5));$('#h').textContent=p(Math.floor(t/36e5%24));$('#m').textContent=p(Math.floor(t/6e4%60));$('#s').textContent=p(Math.floor(t/1e3%60))},1000);
 const TYPE_ICON={survival:'🌲',minigame:'🎮',build:'🏗️',pvp:'⚔️',other:'⭐'};
 function evCard(e){const [cls,label]=TAGS[e.status]||['good',e.status.toUpperCase()];
-  const win=(e.results||[]).slice().sort((a,b)=>a.place-b.place)[0], url='/event.html?slug='+encodeURIComponent(e.slug);
+  const win=(e.results||[]).slice().sort((a,b)=>a.place-b.place)[0], url='/event?slug='+encodeURIComponent(e.slug);
   const players=(e.participants||[]).length;
   const dayTxt=e.days?(e.status==='cancelled'||e.status==='unsuccessful'?`Ended on day ${e.daysPlayed} of ${e.days}`:e.status==='completed'?`${e.days} day${e.days>1?'s':''}`:`Day ${e.daysPlayed} of ${e.days}`):'';
   return `<article class="evc reveal">
@@ -835,14 +835,14 @@ const TYPE_NAME={survival:'SURVIVAL',minigame:'MINIGAME',build:'BUILD',pvp:'PVP'
 // the featured next event: banner on the right, quick facts as chips, countdown, register / vote buttons
 function nextCard(e){
   if(e)return nextCard2(e);
-  if(!e)return `<article class="ev next reveal"><span class="tag next">NEXT UP</span><h3>NEXT EVENT</h3><div class="date">ANNOUNCED SOON</div><p>The next event is announced in our Discord first. Join so you don't miss registration.</p><a class="btn join-link" href="/apply.html">APPLY TO JOIN</a></article>`;
+  if(!e)return `<article class="ev next reveal"><span class="tag next">NEXT UP</span><h3>NEXT EVENT</h3><div class="date">ANNOUNCED SOON</div><p>The next event is announced in our Discord first. Join so you don't miss registration.</p><a class="btn join-link" href="/apply">APPLY TO JOIN</a></article>`;
   const future=e.start&&new Date(e.start)>Date.now();countdownTo=future?new Date(e.start).getTime():0;
   const bn=e.banner?`<div class="ev-bn" aria-hidden="true" style="background-image:url('${escH(e.banner)}');background-position:${escH(e.bannerPos||'50% 50%')}"></div>`:'';
   return `<article class="ev next reveal${e.banner?' has-bn':''}${e.status==='live'?' is-live':''}">${bn}<div class="ev-in"><span class="tag next">${e.status==='live'?'<i class="lv" aria-hidden="true"></i>LIVE NOW':e.status==='soon'?'COMING SOON':'NEXT UP · REGISTRATION OPEN'}</span><h3>${escH(e.title.toUpperCase())}</h3><div class="date">${escH(evWhen(e).toUpperCase())}${e.slots?' · '+(e.slots-e.taken)+' OF '+e.slots+' SLOTS LEFT':''}</div><div class="md">${MTCmd.md(e.summary)}</div>
     ${future?'<div class="count" id="count"><div><b id="d">00</b><small>days</small></div><div><b id="h">00</b><small>hours</small></div><div><b id="m">00</b><small>min</small></div><div><b id="s">00</b><small>sec</small></div></div>':''}
-    <a class="btn" href="/event.html?slug=${encodeURIComponent(e.slug)}">${e.status==='open'?'REGISTER':'VIEW EVENT'}</a></div></article>`}
+    <a class="btn" href="/event?slug=${encodeURIComponent(e.slug)}">${e.status==='open'?'REGISTER':'VIEW EVENT'}</a></div></article>`}
 function nextCard2(e){
-  const url='/event.html?slug='+encodeURIComponent(e.slug), future=e.start&&new Date(e.start)>Date.now();countdownTo=future?new Date(e.start).getTime():0;
+  const url='/event?slug='+encodeURIComponent(e.slug), future=e.start&&new Date(e.start)>Date.now();countdownTo=future?new Date(e.start).getTime():0;
   const live=e.status==='live', tag=live?'<i class="lv" aria-hidden="true"></i>LIVE NOW':e.status==='soon'?'COMING SOON':e.status==='open'?'REGISTRATION OPEN':'NEXT UP';
   const voteDate=!e.start&&/vote|poll/i.test(e.dateLabel||'');
   // summary: a short first paragraph becomes the tagline, the rest is shortened with "Read more"
@@ -869,7 +869,7 @@ function nextCard2(e){
       ${chips?`<div class="nx-chips">${chips}</div>`:''}
       ${e.slots?`<div class="nx-slots"><div class="nx-bar"><i style="width:${pct}%"></i></div><small><b>${left}</b> of ${e.slots} slots left</small></div>`:''}
       ${future?'<div class="count" id="count"><div><b id="d">00</b><small>days</small></div><div><b id="h">00</b><small>hours</small></div><div><b id="m">00</b><small>min</small></div><div><b id="s">00</b><small>sec</small></div></div>':''}
-      <div class="nx-cta"><a class="btn" href="${url}">${e.status==='open'?'REGISTER NOW':live?'WATCH / JOIN':'VIEW EVENT'}</a><a class="btn ghost" id="nxVote" hidden href="/community.html#polls">🗳️ ${voteDate?'VOTE FOR THE DATE':'VOTE IN THE POLL'}</a></div>
+      <div class="nx-cta"><a class="btn" href="${url}">${e.status==='open'?'REGISTER NOW':live?'WATCH / JOIN':'VIEW EVENT'}</a><a class="btn ghost" id="nxVote" hidden href="/community#polls">🗳️ ${voteDate?'VOTE FOR THE DATE':'VOTE IN THE POLL'}</a></div>
     </div></div></article>`}
 // after the card is on the page: show "Read more" only when the text is cut off
 function nextCardReady(){const s=document.getElementById('nxSum'),b=document.getElementById('nxMore');if(!s||!b)return;
@@ -883,8 +883,8 @@ liveNow();setInterval(liveNow,60e3);
 // the next-event card gets a vote button only for an open poll linked to that event (Admin > Community > Polls > Linked event);
 // whichever of the two loads last links them
 let openPolls=[],nextEventId='';
-const linkPollToCard=()=>{const v=document.getElementById('nxVote'),q=openPolls.find(p=>p.eventId&&p.eventId===nextEventId);if(v&&q){v.hidden=false;v.href='/community.html#poll-'+q.id;v.title=q.question}};
-fetch('/api/polls').then(r=>r.ok?r.json():null).then(d=>{openPolls=d?d.polls.filter(p=>p.open):[];linkPollToCard();const q=openPolls[0];if(!q)return;const a=$('#pollCta');a.hidden=false;a.href='/community.html#poll-'+q.id;
+const linkPollToCard=()=>{const v=document.getElementById('nxVote'),q=openPolls.find(p=>p.eventId&&p.eventId===nextEventId);if(v&&q){v.hidden=false;v.href='/community#poll-'+q.id;v.title=q.question}};
+fetch('/api/polls').then(r=>r.ok?r.json():null).then(d=>{openPolls=d?d.polls.filter(p=>p.open):[];linkPollToCard();const q=openPolls[0];if(!q)return;const a=$('#pollCta');a.hidden=false;a.href='/community#poll-'+q.id;
   a.innerHTML=`<span class="pc-ico" aria-hidden="true">🗳️</span><span><small>VOTE NOW</small><b>${escH(q.question)}</b></span><em>${q.voters} voted →</em>`}).catch(()=>{});
 fetch('/api/events').then(r=>r.ok?r.json():Promise.reject()).then(d=>{
   const next=d.events.find(e=>e.status==='live')||d.events.find(e=>e.status==='open')||d.events.find(e=>e.status==='soon'),past=d.events.filter(e=>e!==next&&e.status!=='draft').slice(0,9);
@@ -960,7 +960,7 @@ const slug=c=>(c.u||c.n).toLowerCase();
 // A to Z ignoring spaces/emoji/symbols in front and fancy Unicode letters
 const sortKey=s=>String(s||'').normalize('NFKC').replace(/^[^\p{L}\p{N}]+/u,'').toLowerCase();
 /* old #creator=name links now open the creator's own page */
-const pageOf=c=>'/creator.html?u='+encodeURIComponent(c.u||c.id||c.n);
+const pageOf=c=>'/creator?u='+encodeURIComponent(c.u||c.id||c.n);
 function initHash(){const hm=location.hash.match(/creator=(.+)/);if(hm){const k=creators.findIndex(c=>slug(c)===decodeURIComponent(hm[1]).toLowerCase());if(k>=0)location.replace(pageOf(creators[k]))}}
 fetch('/api/creators').then(r=>r.ok?r.json():Promise.reject(new Error('api '+r.status))).then(d=>{
   creators=d.creators.map(c=>({live:c.live||null,n:c.name,u:c.username,id:c.id,mc:c.mc,mcEdition:c.mcEdition,banner:c.banner||'',badges:c.badges||[],logo:c.logo,socials:c.socials||{},featured:c.featured,skin:c.skin}))
@@ -1032,7 +1032,7 @@ function renderShots(items){
   const st=$('#scStage');st.querySelectorAll('.sc-card').forEach(x=>x.remove());
   if(!SC.length){SC=[{empty:1,caption:'Screenshots and videos from every event show here',eventTitle:'COMING SOON'}]}
   scCards=SC.map((m,i)=>{const el=document.createElement('a');el.className='sc-card';el.dataset.i=i;
-    el.href=m.empty?'#showcase':'/event.html?slug='+encodeURIComponent(m.eventSlug||'');
+    el.href=m.empty?'#showcase':'/event?slug='+encodeURIComponent(m.eventSlug||'');
     const vid=m.type==='youtube',title=m.caption||m.eventTitle||'Showcase',K=SC_KIND[m.kind]||(vid?SC_KIND.video:SC_KIND.screenshot);
     el.setAttribute('aria-label',title+(m.creator?' by '+m.creator:''));
     el.innerHTML=`<div class="sc-top"><span>${escH((m.eventTitle||'MTC').toUpperCase())}</span>${m.empty?'':`<b class="k-${K[1]}">${K[0]}</b>`}</div>

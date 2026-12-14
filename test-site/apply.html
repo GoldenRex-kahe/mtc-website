@@ -53,7 +53,7 @@ async function load() {
   const head = `<div class="who">${u.avatar ? `<img src="${esc(u.avatar)}" alt="">` : `<b class="ini">${esc([...u.name][0] || '?')}</b>`}<div><b>${esc(u.name)}</b><br><span class="soft small">Logged in with Discord</span></div></div>`;
   if (u.inGuild) {
     $('#main').innerHTML = intro + `<div class="card accent">${head}<h2>YOU ARE IN MTC</h2><p>${a && a.joinedAt ? 'Welcome! Your application was approved and you joined the Discord.' : 'You are already a member of the MTC Discord.'}</p>
-      <div class="row" style="margin-top:16px"><a class="btn" href="/account.html">GO TO YOUR ACCOUNT</a>${me.invite ? `<a class="btn grey" href="${esc(me.invite)}" target="_blank" rel="noopener">OPEN DISCORD</a>` : ''}</div></div>`;
+      <div class="row" style="margin-top:16px"><a class="btn" href="/account">GO TO YOUR ACCOUNT</a>${me.invite ? `<a class="btn grey" href="${esc(me.invite)}" target="_blank" rel="noopener">OPEN DISCORD</a>` : ''}</div></div>`;
     return;
   }
   if (a && a.status === 'pending') {
@@ -69,7 +69,7 @@ async function load() {
         <p class="soft small">After you join, the link is deleted. Come back here and press the button below.</p>`
       : `<p class="msg info">Your invite link has expired. Ask an admin to send a new one, or message us on YouTube.</p>`}
       <button class="btn grey sm" id="joined" type="button" style="margin-top:8px">I HAVE JOINED</button></div>`;
-    $('#joined').onclick = async () => { MTC.me = () => api('/api/me'); const m = await api('/api/me'); if (m.user && m.user.inGuild) location.href = '/account.html'; else toast('We cannot see you in the server yet. Use the invite above, then try again.', true); };
+    $('#joined').onclick = async () => { MTC.me = () => api('/api/me'); const m = await api('/api/me'); if (m.user && m.user.inGuild) location.href = '/account'; else toast('We cannot see you in the server yet. Use the invite above, then try again.', true); };
     return;
   }
   const again = a && a.status === 'rejected' ? `<p class="msg err">Your last application was not approved${a.reason ? ': ' + esc(a.reason) : '.'} You can apply again 7 days after ${esc(day(a.decidedAt))}.</p>` : '';

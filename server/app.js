@@ -342,7 +342,7 @@ function reportDmFail({ to, name, username, what, reason, list }) {
        { name: 'Reason', value: String(reason || 'unknown').slice(0, 1024), inline: true }];
   const embed = { title: list ? '⚠️ Some DMs were not delivered' : '⚠️ DM not delivered', description: `**${String(what || 'A message').slice(0, 300)}**\n\nThey did not get this in Discord. Please tell them another way, or ask them to open their DMs (Server Settings → Privacy → Allow direct messages) and press Retry.`,
     color: 0xc0392b, fields, footer: { text: 'MC Thamizh Creators · DM report' }, timestamp: new Date().toISOString() };
-  discord.send(ch, { embeds: [embed], components: linkRow([{ label: 'Open DM alerts', url: cfg.publicUrl + '/admin.html', emoji: '🔔' }]), allowed_mentions: { parse: [] } })
+  discord.send(ch, { embeds: [embed], components: linkRow([{ label: 'Open DM alerts', url: cfg.publicUrl + '/admin', emoji: '🔔' }]), allowed_mentions: { parse: [] } })
     .catch(e => console.warn('DM report failed:', e.message));
 }
 const failedDmCount = () => (D().settings.alertLog || []).filter(x => x.ok === false && !x.seen).length;
@@ -351,11 +351,11 @@ function alertStaff(kind, { title, text, fields = [], tab = '', color, noPing = 
   const c = alertCfg(); if (!c.staffChannel || !c.staff[kind] || !discord.ready()) return;
   const embed = { title: title.slice(0, 256), description: String(text || '').slice(0, 4000), color: color || COL.new, fields: fields.filter(f => f && f.value).slice(0, 10), footer: { text: 'MTC website' }, timestamp: new Date().toISOString() };
   const ping = !noPing && c.staffRole && c.staffPing[kind] ? c.staffRole : '';
-  discord.send(c.staffChannel, { ...(ping ? { content: `<@&${ping}> ${kind === 'system' ? 'something is wrong' : 'something needs review'}` } : {}), embeds: [embed], components: linkRow([{ label: 'Open admin', url: cfg.publicUrl + '/admin.html' + (tab ? '#' + tab : ''), emoji: '🛠️' }]), allowed_mentions: { parse: [], roles: ping ? [ping] : [] } })
+  discord.send(c.staffChannel, { ...(ping ? { content: `<@&${ping}> ${kind === 'system' ? 'something is wrong' : 'something needs review'}` } : {}), embeds: [embed], components: linkRow([{ label: 'Open admin', url: cfg.publicUrl + '/admin' + (tab ? '#' + tab : ''), emoji: '🛠️' }]), allowed_mentions: { parse: [], roles: ping ? [ping] : [] } })
     .catch(e => { logAlert({ kind, to: 'staff channel', title, ok: false, error: e.message }); store.save(); });
 }
 audit.init({ send: (ch, payload) => discord.send(ch, payload), channel: () => (discord.ready() ? alertCfg().logChannel : '') });
-const evLink = e => ({ label: 'Event page', url: cfg.publicUrl + '/event.html?slug=' + encodeURIComponent(e.slug), emoji: '🔗' });
+const evLink = e => ({ label: 'Event page', url: cfg.publicUrl + '/event?slug=' + encodeURIComponent(e.slug), emoji: '🔗' });
 
 // --- custom forms (event registration questions, join application questions)
 // Answers to a choice question are saved as the choice's text. When an admin renames a choice, the saved answers move with it:
@@ -478,7 +478,7 @@ const bar = (n, of) => { const k = Math.round(Math.min(1, n / of) * 10); return 
 const linkRow = btns => [{ type: 1, components: btns.filter(Boolean).slice(0, 5).map(x => ({ type: 2, style: 5, label: x.label.slice(0, 80), url: x.url, ...(x.emoji ? { emoji: { name: x.emoji } } : {}) })) }];
 const TYPE_NAME = { survival: 'Survival', build: 'Build', minigame: 'Minigame', pvp: 'PvP', hardcore: 'Hardcore', other: 'Other', civilization: 'Civilization' };
 // the rules: the rules message in Discord when it was posted there, else the rules on the website
-function rulesLink(e) { return (e.rulesPost && e.rulesPost.url) || cfg.publicUrl + '/event.html?slug=' + encodeURIComponent(e.slug) + '#rules'; }
+function rulesLink(e) { return (e.rulesPost && e.rulesPost.url) || cfg.publicUrl + '/event?slug=' + encodeURIComponent(e.slug) + '#rules'; }
 function bannerFile(e, embed) {
   if (!e.banner) return [];
   const n = path.basename(e.banner), ext = n.split('.').pop().toLowerCase(), fp = path.join(store.UPLOADS, n);
@@ -488,7 +488,7 @@ function bannerFile(e, embed) {
 }
 const unixOf = iso => Math.floor(new Date(iso).getTime() / 1000);
 function eventCard(e) {
-  const url = cfg.publicUrl + '/event.html?slug=' + encodeURIComponent(e.slug);
+  const url = cfg.publicUrl + '/event?slug=' + encodeURIComponent(e.slug);
   const pe = pubEvent(e), fields = [], live = e.status === 'live', ended = ['completed', 'unsuccessful', 'cancelled'].includes(e.status);
   const gap = { name: '\u200b', value: '\u200b', inline: true };
   // when: one wide field so the dates do not wrap (Discord shows <t:...> in each reader's own time zone)
@@ -521,7 +521,7 @@ function eventCard(e) {
 }
 // "the event has ended" announcement with the winner and the podium
 function endCard(e) {
-  const url = cfg.publicUrl + '/event.html?slug=' + encodeURIComponent(e.slug), pe = pubEvent(e);
+  const url = cfg.publicUrl + '/event?slug=' + encodeURIComponent(e.slug), pe = pubEvent(e);
   const res = (e.results || []).slice().sort((a, b) => a.place - b.place), medal = ['🥇', '🥈', '🥉'], pts = r => r.points ? ` · ${r.points} pts` : '';
   const fields = [];
   if (res.length) {
@@ -574,7 +574,7 @@ async function postRules(e, opt = {}) {
   const ch = opt.channelId || cfg.announceChannel;
   if (!ch) throw err(400, 'Pick a channel to post in.');
   if (!String(e.rules || '').trim()) throw err(400, 'This event has no rules yet. Add them in the event editor.');
-  const url = cfg.publicUrl + '/event.html?slug=' + encodeURIComponent(e.slug);
+  const url = cfg.publicUrl + '/event?slug=' + encodeURIComponent(e.slug);
   const parts = splitText(e.rules, 3900), ping = opt.ping || {};
   const pre = [ping.everyone && '@everyone', ping.here && '@here', ...(ping.roles || []).map(r => `<@&${r}>`)].filter(Boolean).join(' ');
   for (let i = 0; i < parts.length; i++) {
@@ -630,7 +630,7 @@ function statusImage(e, st) {
   } catch (x) { logErr('status card', x); return null; }
 }
 function serverEmbed(e, st, thumb, withImage) {
-  const url = cfg.publicUrl + '/event.html?slug=' + encodeURIComponent(e.slug), live = e.status === 'live', ended = ['completed', 'unsuccessful', 'cancelled'].includes(e.status);
+  const url = cfg.publicUrl + '/event?slug=' + encodeURIComponent(e.slug), live = e.status === 'live', ended = ['completed', 'unsuccessful', 'cancelled'].includes(e.status);
   const j = st.java, be = st.bedrock, main = j || be, on = !!(live && main && main.online);
   const code = v => '```\n' + String(v).slice(0, 120) + '\n```';
   const motd = on && main.motd ? main.motd.split('\n').map(l => l.trim()).filter(Boolean).slice(0, 2).join('\n') : '';
@@ -693,7 +693,7 @@ async function postServer(e, opt = {}) {
   const ch = opt.channelId || cfg.announceChannel;
   if (!ch) throw err(400, 'Pick a channel to post in.');
   if (e.serverJava || e.serverBedrock) {
-    const url = cfg.publicUrl + '/event.html?slug=' + encodeURIComponent(e.slug), ping = opt.ping || {};
+    const url = cfg.publicUrl + '/event?slug=' + encodeURIComponent(e.slug), ping = opt.ping || {};
     const pre = [ping.everyone && '@everyone', ping.here && '@here', ...(ping.roles || []).map(r => `<@&${r}>`)].filter(Boolean).join(' ');
     const st = e.status === 'live' ? await serverStatusOf(e) : {}, main = st.java || st.bedrock;
     const img = statusImage(e, st);
@@ -704,7 +704,7 @@ async function postServer(e, opt = {}) {
   }
   const info = String(e.serverInfo || '').trim();
   if (!info) throw err(400, 'This event has no server addresses yet. Add the Java / Bedrock address in the event editor.');
-  const url = cfg.publicUrl + '/event.html?slug=' + encodeURIComponent(e.slug), ping = opt.ping || {};
+  const url = cfg.publicUrl + '/event?slug=' + encodeURIComponent(e.slug), ping = opt.ping || {};
   const pre = [ping.everyone && '@everyone', ping.here && '@here', ...(ping.roles || []).map(r => `<@&${r}>`)].filter(Boolean).join(' ');
   const lines = info.split(/\n|\s*[|·]\s*/).map(x => x.trim()).filter(Boolean);
   const embed = { author: { name: 'MTC EVENT SERVER', icon_url: cfg.publicUrl + '/assets/logo.png' }, title: `🖥️ ${e.title}`.slice(0, 256), url,
@@ -739,7 +739,7 @@ on('GET', '/api/me', async req => {
     discordLogin: discord.loginReady(), invite: cfg.inviteUrl, maintenance: !!(u && u.adm && D().settings.maintenance && D().settings.maintenance.on), staffLogin: staffLogin().mode };
 });
 on('GET', '/auth/discord', async (req, res, p, url) => {
-  if (!discord.loginReady()) { res.writeHead(302, { Location: '/account.html?error=' + encodeURIComponent('Discord login is not set up yet (DISCORD_CLIENT_SECRET in .env).') }); return res.end(); }
+  if (!discord.loginReady()) { res.writeHead(302, { Location: '/account?error=' + encodeURIComponent('Discord login is not set up yet (DISCORD_CLIENT_SECRET in .env).') }); return res.end(); }
   // Cookies belong to one address. If the site was opened as 127.0.0.1 (or any other name), move to the address
   // Discord sends people back to first, otherwise the login cookie is missing on return.
   // Behind the tunnel the Host header may be rewritten, so only hop when the visitor came in directly (not via the tunnel).
@@ -758,7 +758,7 @@ on('GET', '/auth/callback', async (req, res, p, url) => {
     + ' on ' + (/Android/.test(ua) ? 'Android' : /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Windows/.test(ua) ? 'Windows PC' : /Mac OS/.test(ua) ? 'Mac' : /Linux/.test(ua) ? 'Linux' : 'unknown device') + (/Discord/i.test(ua) ? ' (inside the Discord app)' : '');
   const back = (msg, who) => {
     audit.log({ who: who || { name: 'Someone (login did not finish)' }, kind: 'security', icon: '⚠️', title: 'Discord login failed', details: [['Reason', msg], ['Browser', browser], ['Address used', req.headers.host || '']] });
-    res.writeHead(302, { Location: '/account.html' + (msg ? '?error=' + encodeURIComponent(msg) : ''), 'Set-Cookie': clear }); res.end(); };
+    res.writeHead(302, { Location: '/account' + (msg ? '?error=' + encodeURIComponent(msg) : ''), 'Set-Cookie': clear }); res.end(); };
   const stv = cookies(req)['mtc_st_' + state];
   if (!/^[a-f0-9]{32}$/.test(state) || (stv !== '1' && stv !== 'j')) {
     console.warn(`Discord login: no matching login cookie (host ${req.headers.host}, cookies: ${Object.keys(cookies(req)).join(', ') || 'none'})`);
@@ -784,7 +784,7 @@ on('GET', '/auth/callback', async (req, res, p, url) => {
     if (me._join && !info.inGuild) saveJoin(me.id, me._join);
     audit.log({ who: { id: me.id, name, username: me.username, avatar: av, admin: adm }, kind: 'login', icon: '🔑', title: 'Logged in with Discord', details: [['In the server', info.inGuild ? 'Yes' : 'No'], ['Creator role', info.creator ? 'Yes' : 'No']] });
     store.save();
-    res.writeHead(302, { Location: adm ? '/admin.html' : info.inGuild ? '/account.html' : '/apply.html', 'Set-Cookie': [clear, makeSession({ uid: me.id, un: me.username, name, av, adm, cr: info.creator, ig: info.inGuild })] });
+    res.writeHead(302, { Location: adm ? '/admin' : info.inGuild ? '/account' : '/apply', 'Set-Cookie': [clear, makeSession({ uid: me.id, un: me.username, name, av, adm, cr: info.creator, ig: info.inGuild })] });
     res.end();
   } catch (e) { console.error(e); if (!res.headersSent) back(e.name === 'TimeoutError' ? 'Discord is answering slowly right now. Please press LOG IN WITH DISCORD again.' : e.message || 'Discord login failed.'); }
 });
@@ -797,7 +797,7 @@ function staffLogin() {
   return s;
 }
 const staffKeyOk = k => { const s = staffLogin(), a = Buffer.from(String(k || '')), b = Buffer.from(s.key); return a.length === b.length && crypto.timingSafeEqual(a, b); };
-on('GET', '/api/admin/staff-login', async req => { needAdmin(req); const s = staffLogin(); return { mode: s.mode, link: cfg.publicUrl + '/admin.html?staff=' + s.key, discordLogin: discord.loginReady() }; });
+on('GET', '/api/admin/staff-login', async req => { needAdmin(req); const s = staffLogin(); return { mode: s.mode, link: cfg.publicUrl + '/admin?staff=' + s.key, discordLogin: discord.loginReady() }; });
 on('PUT', '/api/admin/staff-login', async req => {
   const u = needAdmin(req), b = await readBody(req), s = staffLogin();
   if (b.newLink) s.key = crypto.randomBytes(12).toString('hex');
@@ -807,7 +807,7 @@ on('PUT', '/api/admin/staff-login', async req => {
     if (b.mode === 'off' && u.uid === 'admin') throw err(400, 'You are logged in with the staff password. Log in with Discord first, then turn the password off.');
     s.mode = b.mode;
   }
-  store.save(); return { ok: true, mode: s.mode, link: cfg.publicUrl + '/admin.html?staff=' + s.key };
+  store.save(); return { ok: true, mode: s.mode, link: cfg.publicUrl + '/admin?staff=' + s.key };
 });
 on('POST', '/auth/admin', async (req, res) => {
   // through the tunnel every request comes from 127.0.0.1, so use the visitor address the tunnel passes on
@@ -1129,8 +1129,8 @@ on('GET', '/api/creators/:key', async (req, res, p) => {
   const played = events.filter(e => e.confirmed && (e.status === 'completed' || e.status === 'unsuccessful' || e.status === 'live' || (e.status === 'cancelled' && e.start && new Date(e.start) < Date.now())));
   const stats = { events: played.length, wins: events.filter(e => e.place === 1).length, podiums: events.filter(e => e.place && e.place <= 3).length, uploads: media.length, memberSince: g.joined || '' };
   const activity = [
-    ...events.map(e => ({ at: e.at, icon: e.place === 1 ? '🏆' : e.place && e.place <= 3 ? '🥈' : '🎮', text: e.place ? `Finished #${e.place} in ${e.title}` : e.status === 'open' || e.status === 'soon' ? `Registered for ${e.title}` : e.status === 'cancelled' ? `Was in ${e.title} (cancelled)` : e.status === 'unsuccessful' ? `Played ${e.title} (it did not go as planned)` : e.status === 'live' ? `Playing ${e.title} now` : `Played ${e.title}`, link: '/event.html?slug=' + encodeURIComponent(e.slug) })),
-    ...media.slice(0, 10).map(m => ({ at: m.createdAt, icon: m.type === 'youtube' ? '🎬' : '📸', text: `Shared a ${m.type === 'youtube' ? 'video' : 'screenshot'}${m.eventTitle ? ' from ' + m.eventTitle : ''}`, link: m.eventSlug ? '/event.html?slug=' + encodeURIComponent(m.eventSlug) + '#showcase' : '' })),
+    ...events.map(e => ({ at: e.at, icon: e.place === 1 ? '🏆' : e.place && e.place <= 3 ? '🥈' : '🎮', text: e.place ? `Finished #${e.place} in ${e.title}` : e.status === 'open' || e.status === 'soon' ? `Registered for ${e.title}` : e.status === 'cancelled' ? `Was in ${e.title} (cancelled)` : e.status === 'unsuccessful' ? `Played ${e.title} (it did not go as planned)` : e.status === 'live' ? `Playing ${e.title} now` : `Played ${e.title}`, link: '/event?slug=' + encodeURIComponent(e.slug) })),
+    ...media.slice(0, 10).map(m => ({ at: m.createdAt, icon: m.type === 'youtube' ? '🎬' : '📸', text: `Shared a ${m.type === 'youtube' ? 'video' : 'screenshot'}${m.eventTitle ? ' from ' + m.eventTitle : ''}`, link: m.eventSlug ? '/event?slug=' + encodeURIComponent(m.eventSlug) + '#showcase' : '' })),
     x.verifiedAt && { at: x.verifiedAt, icon: '✅', text: 'Became a verified MTC creator' },
     g.joined && { at: g.joined, icon: '👋', text: 'Joined the MTC Discord' },
   ].filter(a => a && a.at).sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 15);
@@ -1278,8 +1278,8 @@ async function addDirect(a) {
     const r = await discord.addMember(a.userId, t.access, a.giveRole && cfg.creatorRole ? [cfg.creatorRole] : []);
     a.added = { how: r, at: store.now() }; dropJoin(a.userId); discord.forget();
     await joinCheck(a.userId);
-    try { await discord.dm(a.userId, { embeds: [{ title: 'Welcome to MTC!', color: 0xF7931E, url: cfg.publicUrl + '/account.html',
-      description: `Hi ${a.name}, your application was approved and you have been added to the MC Thamizh Creators server. Say hi in the server, and finish your profile here: ${cfg.publicUrl}/account.html` }] }); a.dm = { ok: true, at: store.now() }; }
+    try { await discord.dm(a.userId, { embeds: [{ title: 'Welcome to MTC!', color: 0xF7931E, url: cfg.publicUrl + '/account',
+      description: `Hi ${a.name}, your application was approved and you have been added to the MC Thamizh Creators server. Say hi in the server, and finish your profile here: ${cfg.publicUrl}/account` }] }); a.dm = { ok: true, at: store.now() }; }
     catch (e) { a.dm = { ok: false, error: dmError(e), at: store.now() }; reportDmFail({ to: a.userId, name: a.name, username: a.username, what: 'Welcome to MTC (they were added to the server)', reason: a.dm.error }); }
     return true;
   } catch (e) { a.addError = e.code === 50025 || e.status === 401 || /invalid_grant/.test(e.message) ? 'Their permission to add them expired or was removed, so an invite link was made instead.' : e.message; return false; }
@@ -1362,7 +1362,7 @@ async function sendInvite(a) {
   a.inviteNote = inv.note || '';
   const link = 'https://discord.gg/' + inv.code;
   try {
-    await discord.dm(a.userId, { embeds: [{ title: 'You are accepted into MTC!', color: 0xF7931E, url: cfg.publicUrl + '/apply.html',
+    await discord.dm(a.userId, { embeds: [{ title: 'You are accepted into MTC!', color: 0xF7931E, url: cfg.publicUrl + '/apply',
       description: `Hi ${a.name}, your application to MC Thamizh Creators was approved.\n\n**Join here:** ${link}\n\nThis link is only for you, works once, and expires in 7 days.` }] });
     a.dm = { ok: true, at: store.now() };
   } catch (e) { a.dm = { ok: false, error: e.code === 50007 ? 'Discord does not let the bot message them yet (no shared server or DMs closed). They can see the link on the website.' : e.message, at: store.now() };
@@ -1380,7 +1380,7 @@ on('POST', '/api/admin/applications/:id', async (req, res, p) => {
     if (!rec.mc) { rec.mc = a.mc; rec.mcEdition = edOf(a.mcEdition); }
   } else if (b.action === 'reject') {
     a.status = 'rejected'; a.decidedAt = store.now(); a.decidedBy = u.name; a.reason = str(b.reason, 200); dropJoin(a.userId);
-    alertUser(a.userId, 'application', { title: 'MTC application', color: 'no', text: `Thanks for applying to MTC. Your application was not accepted this time${a.reason ? `.\n\n**Reason:** ${a.reason}` : '.'} You can apply again in 7 days.`, buttons: [{ label: 'Apply page', url: cfg.publicUrl + '/apply.html', emoji: '📄' }] });
+    alertUser(a.userId, 'application', { title: 'MTC application', color: 'no', text: `Thanks for applying to MTC. Your application was not accepted this time${a.reason ? `.\n\n**Reason:** ${a.reason}` : '.'} You can apply again in 7 days.`, buttons: [{ label: 'Apply page', url: cfg.publicUrl + '/apply', emoji: '📄' }] });
     if (a.invite && a.invite.code && !a.invite.deleted) { await discord.deleteInvite(a.invite.code).catch(() => {}); a.invite.deleted = store.now(); }
   } else if (b.action === 'resend') {
     if (a.status !== 'approved' || a.joinedAt) throw err(400, 'Only for approved people who have not joined.');
@@ -1688,7 +1688,7 @@ on('POST', '/api/admin/profiles/:id/reject', async (req, res, p) => {
   needAdmin(req); const q = D().profiles.find(x => x.id === p.id); if (!q) throw err(404, 'Not found.');
   const b = await readBody(req);
   q.status = 'rejected'; q.reason = str(b.reason, 200); q.reviewedAt = store.now(); store.save();
-  alertUser(q.userId, 'profile', { title: 'Creator profile not approved', color: 'no', text: `Your creator profile changes were not approved${q.reason ? `.\n\n**Reason:** ${q.reason}` : '.'} You can fix them and send again.`, buttons: [{ label: 'Your account', url: cfg.publicUrl + '/account.html', emoji: '👤' }] });
+  alertUser(q.userId, 'profile', { title: 'Creator profile not approved', color: 'no', text: `Your creator profile changes were not approved${q.reason ? `.\n\n**Reason:** ${q.reason}` : '.'} You can fix them and send again.`, buttons: [{ label: 'Your account', url: cfg.publicUrl + '/account', emoji: '👤' }] });
   return { ok: true };
 });
 on('POST', '/api/admin/creators/verify', async req => {
@@ -1923,7 +1923,7 @@ async function remindTargets(b) {
 }
 function remindMessage(t, text) {
   const x = t.item, isPoll = t.kind === 'poll';
-  const link = isPoll ? `${cfg.publicUrl}/community.html#poll-${x.id}` : `${cfg.publicUrl}/event.html?slug=${encodeURIComponent(x.slug)}`;
+  const link = isPoll ? `${cfg.publicUrl}/community#poll-${x.id}` : `${cfg.publicUrl}/event?slug=${encodeURIComponent(x.slug)}`;
   const title = isPoll ? String(x.question || '').replace(/\*\*|__/g, '') : x.title;
   const when = isPoll ? (x.endsAt ? `<t:${unixT(x.endsAt)}:R>` : '') : (x.start ? `<t:${unixT(x.start)}:F>` : (x.dateLabel || ''));
   // placeholders: {name} {mention} {poll_question} {poll_link} {closes} / {event} {event_link} {starts} {slots_left}
@@ -2158,7 +2158,7 @@ on('GET', '/api/admin/archive', async req => {
 on('GET', '/api/dl/:slug/:fid', async (req, res, p) => {
   const e = evBy(p.slug), x = e && e.status !== 'draft' && (e.files || []).find(f => f.id === p.fid); if (!x) throw err(404, 'File not found.');
   if (x.members) { const u = session(req), rec = u ? D().users[u.uid] || {} : {};
-    if (!u || !(u.adm || u.ig || rec.inGuild || rec.verified)) { res.writeHead(302, { Location: '/account.html?error=' + encodeURIComponent('Log in with Discord to download this file (members only).') }); return res.end(); } }
+    if (!u || !(u.adm || u.ig || rec.inGuild || rec.verified)) { res.writeHead(302, { Location: '/account?error=' + encodeURIComponent('Log in with Discord to download this file (members only).') }); return res.end(); } }
   if (x.url) { x.downloads = (x.downloads || 0) + 1; store.save(); res.writeHead(302, { Location: x.url, 'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer' }); return res.end(); }
   const fp = path.join(ARCHIVE, e.id, x.original); let st; try { st = fs.statSync(fp); } catch { throw err(410, 'This file is missing on the server.'); }
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
@@ -2275,7 +2275,7 @@ h1{font:clamp(18px,4vw,30px) 'Press Start 2P',monospace;margin:24px 0 12px;color
 a{display:inline-block;font:11px 'Press Start 2P',monospace;padding:14px 18px;background:#5865f2;color:#fff;text-decoration:none;border:3px solid #000;margin:4px}
 small{display:block;margin-top:26px;color:#9c8b74}a.s{background:none;border:0;color:#9c8b74;font:13px Archivo,sans-serif;padding:0;text-decoration:underline}
 @media(prefers-reduced-motion:reduce){img{animation:none}}</style></head>
-<body><main><img src="/assets/logo.png" alt="MTC"><h1>BACK SOON</h1><p>${m}</p>${cfg.inviteUrl ? `<a href="${esc(cfg.inviteUrl)}">JOIN OUR DISCORD</a>` : ''}<small>MC Thamizh Creators · <a class="s" href="/admin.html">Staff login</a></small></main></body></html>`;
+<body><main><img src="/assets/logo.png" alt="MTC"><h1>BACK SOON</h1><p>${m}</p>${cfg.inviteUrl ? `<a href="${esc(cfg.inviteUrl)}">JOIN OUR DISCORD</a>` : ''}<small>MC Thamizh Creators · <a class="s" href="/admin">Staff login</a></small></main></body></html>`;
 }
 on('PUT', '/api/admin/maintenance', async req => {
   needAdmin(req); const b = await readBody(req);
@@ -2294,6 +2294,7 @@ community.NO_LOG.forEach(k => NO_LOG.add(k));
 // the creator leaderboard: a monthly season counted from YouTube uploads (server/creators.js)
 const creatorBoard = require('./creators')({ on, D, store, cfg, err, readBody, needAdmin, discord, publicCreators, ytFromFeed, ytFromPage, ytVideoInfo, mcVerdict, logErr });
 creatorBoard.NO_LOG.forEach(k => NO_LOG.add(k));
+community.setCreatorBoard(creatorBoard);   // for the creator leaderboard's link preview
 // the Minecraft plugin that opens and closes the event server (server/plugin.js)
 const serverPlugin = require('./plugin')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, sessionOf, teamsOf, drawTeams, alertStaff, mcOf });
 serverPlugin.NO_LOG.forEach(k => NO_LOG.add(k));
@@ -2369,6 +2370,9 @@ function serveHtml(res, rel, url) {
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(html);
 }
 
+// the site's pages (about, account, admin, apply, community, creator, event, index, leaderboard), looked up once a minute
+let pagesAt = 0, pagesSet = new Set();
+const PAGES = () => { if (Date.now() - pagesAt > 60e3) { try { pagesSet = new Set(fs.readdirSync(cfg.SITE).filter(f => /^[a-z]+\.html$/.test(f)).map(f => f.slice(0, -5))); } catch {} pagesAt = Date.now(); } return pagesSet; };
 let FAVICON = null; try { FAVICON = fs.readFileSync(path.join(cfg.SITE, 'assets', 'favicon.ico')); } catch {}
 const server = http.createServer(async (req, res) => {
   req.on('error', () => {}); res.on('error', () => {});
@@ -2376,13 +2380,20 @@ const server = http.createServer(async (req, res) => {
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('X-Frame-Options', 'SAMEORIGIN');
   const url = new URL(req.url, 'http://localhost');
-  const pathname = decodeURIComponent(url.pathname);
+  let pathname = decodeURIComponent(url.pathname);
+  // clean addresses: /leaderboard opens leaderboard.html, and old links ending in .html move to the clean address
+  if (req.method === 'GET' || req.method === 'HEAD') {
+    const old = /^\/([a-z]+)\.html$/.exec(pathname);
+    if (old && PAGES().has(old[1])) { res.writeHead(301, { Location: (old[1] === 'index' ? '/' : '/' + old[1]) + url.search, 'Cache-Control': 'public, max-age=3600' }); return res.end(); }
+    const page = /^\/([a-z]+)\/?$/.exec(pathname);
+    if (page && page[1] !== 'index' && PAGES().has(page[1])) pathname = '/' + page[1] + '.html';
+  }
   // http:// pages go to https:// (Google looks up the site icon on the http address too). cf-visitor is Cloudflare's own note of what the visitor used, so this cannot loop; /api/ is left alone for the plugin
   if (cfg.publicUrl.startsWith('https://') && (req.method === 'GET' || req.method === 'HEAD') && !pathname.startsWith('/api/') && /"scheme":"http"/.test(req.headers['cf-visitor'] || '') && req.headers.host === new URL(cfg.publicUrl).host) {
     res.writeHead(301, { Location: new URL(cfg.publicUrl).origin + req.url, 'Cache-Control': 'public, max-age=3600' }); return res.end(); }
   // the site icon for Google / YouTube link icons: a real file (no redirect), also while the site is in admin-only mode
   if (pathname === '/favicon.ico' && FAVICON) { res.writeHead(200, { 'Content-Type': 'image/x-icon', 'Content-Length': FAVICON.length, 'Cache-Control': 'public, max-age=86400' }); return res.end(req.method === 'HEAD' ? undefined : FAVICON); }
-  if (pathname === '/robots.txt') { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }); return res.end(['User-agent: *', 'Allow: /', 'Disallow: /admin.html', 'Disallow: /api/admin/', ''].join(String.fromCharCode(10))); }
+  if (pathname === '/robots.txt') { res.writeHead(200, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'public, max-age=3600' }); return res.end(['User-agent: *', 'Allow: /', 'Disallow: /admin', 'Disallow: /api/admin/', ''].join(String.fromCharCode(10))); }
   if (pathname === '/healthz') { res.writeHead(200, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' }); return res.end('ok'); }   // for the hosting panel
   try {
     // admin-only mode: everyone except admins sees the "back soon" page (login and admin pages stay open so admins can get in)
@@ -2440,7 +2451,7 @@ function siteError(where, e) {
 // ---------------------------------------------------------------- the Discord bot: online status + slash commands
 const SITE = () => cfg.publicUrl;
 const MC_EMOJI = '<a:minecraft:1571434264761733222>';   // animated Minecraft emoji from the MTC Discord (only shows in text and field values, not titles)
-const pageOfEvent = e => SITE() + '/event.html?slug=' + encodeURIComponent(e.slug);
+const pageOfEvent = e => SITE() + '/event?slug=' + encodeURIComponent(e.slug);
 const ORANGE = 0xF7931E;
 const COMMANDS = [
   { name: 'help', description: 'What the MTC bot can do' },
@@ -2485,7 +2496,7 @@ async function onCommand(it) {
     '`/events` upcoming and open events', '`/event` one event with all details', '`/register` sign up for an open event', '`/withdraw` leave an event',
     '`/profile` your (or someone\'s) MTC profile', '`/creators` verified creators', '`/skin` a Minecraft skin', '`/setmc` set your Minecraft name',
     '`/server` server address while an event is live', '`/apply` how to join MTC'].join('\n'), ORANGE, [{ label: 'Website', url: SITE(), emoji: '🌐' }]));
-  if (cmd === 'apply') return reply(it, note('🙋 Join MC Thamizh Creators', 'MTC is for **Tamil Minecraft YouTubers**. Apply with your YouTube channel on the website. Once an admin approves it, you are added to the server.', ORANGE, [{ label: 'Apply', url: SITE() + '/apply.html', emoji: '📝' }]));
+  if (cmd === 'apply') return reply(it, note('🙋 Join MC Thamizh Creators', 'MTC is for **Tamil Minecraft YouTubers**. Apply with your YouTube channel on the website. Once an admin approves it, you are added to the server.', ORANGE, [{ label: 'Apply', url: SITE() + '/apply', emoji: '📝' }]));
   if (cmd === 'events') {
     const list = visibleEvents(), upcoming = list.filter(e => ['open', 'soon', 'live'].includes(e.status)), recent = list.filter(e => e.status === 'completed').slice(0, 2);
     const show = [...upcoming, ...recent].slice(0, 6);
@@ -2551,7 +2562,7 @@ async function onCommand(it) {
     const ex = yt.readExtras(), x = ex[tu.id] || ex[String(tu.username || '').toLowerCase()] || {};
     const st = profileStats(tu.id, tu.username), verified = x.verified === true && x.socials && x.socials.youtube;
     const avatar = tu.avatar ? `https://cdn.discordapp.com/avatars/${tu.id}/${tu.avatar}.png?size=128` : '';
-    const buttons = [verified && { label: 'Creator page', url: SITE() + '/creator.html?u=' + encodeURIComponent(tu.username), emoji: '⭐' }, verified && { label: 'YouTube', url: x.socials.youtube, emoji: '▶️' },
+    const buttons = [verified && { label: 'Creator page', url: SITE() + '/creator?u=' + encodeURIComponent(tu.username), emoji: '⭐' }, verified && { label: 'YouTube', url: x.socials.youtube, emoji: '▶️' },
       st.mc && { label: 'Skin on NameMC', url: `https://namemc.com/profile/${encodeURIComponent(st.mc)}`, emoji: '🧍' }];
     return reply(it, { embeds: [{ author: { name: `${name}${tu.username ? ' · @' + tu.username : ''}`, ...(avatar ? { icon_url: avatar } : {}) },
       title: verified ? `⭐ ${x.channelName || name}` : name, color: verified ? 0x4c9a2a : ORANGE,
@@ -2564,7 +2575,7 @@ async function onCommand(it) {
     const r = await discord.creatorMembers().catch(() => null), list = r ? publicCreators(r.members) : [];
     if (!list.length) return reply(it, note('⭐ Creators', 'No verified creators yet.'));
     return reply(it, { embeds: [{ title: `⭐ Verified MTC creators (${list.length})`, color: ORANGE, url: SITE() + '/#creators',
-      description: list.slice(0, 30).map(c => `• [${c.name}](${SITE()}/creator.html?u=${encodeURIComponent(c.username)})${c.mc ? ` · ${MC_EMOJI} ${c.mc}` : ''}`).join('\n').slice(0, 4000), footer: { text: 'MC Thamizh Creators' } }],
+      description: list.slice(0, 30).map(c => `• [${c.name}](${SITE()}/creator?u=${encodeURIComponent(c.username)})${c.mc ? ` · ${MC_EMOJI} ${c.mc}` : ''}`).join('\n').slice(0, 4000), footer: { text: 'MC Thamizh Creators' } }],
       components: linkRow([{ label: 'All creators', url: SITE() + '/#creators', emoji: '⭐' }]) });
   }
   if (cmd === 'server') {
@@ -2685,7 +2696,7 @@ try { let n = 0; for (const e of D().events) if ((e.form || []).length) n += mov
 server.listen(cfg.port, cfg.host, () => {
   console.log(`MTC site: ${cfg.publicUrl}/  (listening on ${cfg.host}:${cfg.port})`);
   console.log(`  Discord sync: ${discord.ready() ? 'on' : 'off'} | Discord login: ${discord.loginReady() ? 'on' : 'off (add DISCORD_CLIENT_SECRET to .env)'} | Announcements: ${cfg.announceChannel ? 'on' : 'off'}`);
-  console.log(`  Admin page: ${cfg.publicUrl}/admin.html (Discord admins, or the ADMIN_PASSWORD in .env)`);
+  console.log(`  Admin page: ${cfg.publicUrl}/admin (Discord admins, or the ADMIN_PASSWORD in .env)`);
 });
 
 // ---------------------------------------------------------------- clean shutdown (Pterodactyl "Stop", Ctrl+C) and console commands

@@ -23,7 +23,7 @@ module.exports = function install(x) {
   // team changes close this long before the start (admin picks it per event; 0 = at the start)
   const editUntil = e => e.start ? new Date(new Date(e.start).getTime() - (+e.teamEditHours || 0) * 3600e3).toISOString() : null;
   const editOpen = e => ['open', 'soon'].includes(e.status) && (!e.start || Date.now() < new Date(editUntil(e)).getTime());
-  const evLink = e => ({ label: 'Event page', url: cfg.publicUrl + '/event.html?slug=' + encodeURIComponent(e.slug), emoji: '🔗' });
+  const evLink = e => ({ label: 'Event page', url: cfg.publicUrl + '/event?slug=' + encodeURIComponent(e.slug), emoji: '🔗' });
 
   // ---- names: unique per event, not too similar to another, no bad words
   const LEET = { 0: 'o', 1: 'i', 3: 'e', 4: 'a', 5: 's', 7: 't', 8: 'b', '@': 'a', $: 's' };
@@ -101,7 +101,7 @@ module.exports = function install(x) {
         components: [{ type: 1, components: [
           { type: 2, style: 3, label: 'Accept', emoji: { name: '✅' }, custom_id: `team:a:${t.id}:${r.userId}` },
           { type: 2, style: 4, label: 'Decline', emoji: { name: '✖️' }, custom_id: `team:d:${t.id}:${r.userId}` },
-          { type: 2, style: 5, label: 'Team page', url: cfg.publicUrl + '/event.html?slug=' + encodeURIComponent(e.slug) + '#team' }] }], allowed_mentions: { parse: [] } }).catch(() => {});
+          { type: 2, style: 5, label: 'Team page', url: cfg.publicUrl + '/event?slug=' + encodeURIComponent(e.slug) + '#team' }] }], allowed_mentions: { parse: [] } }).catch(() => {});
     }
   }
   function decide(e, t, userId, yes, byAdmin) {

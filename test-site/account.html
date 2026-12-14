@@ -42,11 +42,11 @@ async function load() {
         <p>Log in with Discord to register for events, add your YouTube channel to the Creators page, and share your event screenshots and videos.</p>
         <p class="soft small">We only read your Discord name and picture. We never see your password or messages.</p>
         ${d.discordLogin ? '<a class="btn discord" href="/auth/discord">LOG IN WITH DISCORD</a>' : '<p class="msg info">Discord login is being set up. Check back soon.</p>'}
-        ${d.staffLogin === 'open' ? '<p class="small" style="margin-top:22px"><a href="/admin.html">Staff login</a></p>' : ''}
+        ${d.staffLogin === 'open' ? '<p class="small" style="margin-top:22px"><a href="/admin">Staff login</a></p>' : ''}
       </div>`;
     return;
   }
-  if (!u.viaPassword && !u.admin && !u.inGuild) { location.replace('/apply.html'); return; }
+  if (!u.viaPassword && !u.admin && !u.inGuild) { location.replace('/apply'); return; }
   if (u.needsSetup) {
     $('#main').innerHTML = `<h1>WELCOME TO MTC</h1>
       <div class="card accent" style="max-width:640px" id="setup"></div>
@@ -66,15 +66,15 @@ async function load() {
              ${u.creator ? '<span class="badge approved">CREATOR</span>' : '<span class="badge withdrawn">NO CREATOR ROLE</span>'}`}
              ${u.verified ? '<span class="badge verified">VERIFIED BY ADMIN</span>' : ''}${u.blocked ? '<span class="badge rejected">BLOCKED</span>' : ''}
              ${u.admin ? '<span class="badge live">ADMIN</span>' : ''}</div></div>
-        <div class="row">${u.admin ? '<a class="btn sm" href="/admin.html">ADMIN DASHBOARD</a>' : ''}<button class="btn grey sm" id="logout">LOG OUT</button></div>
+        <div class="row">${u.admin ? '<a class="btn sm" href="/admin">ADMIN DASHBOARD</a>' : ''}<button class="btn grey sm" id="logout">LOG OUT</button></div>
       </div>
       ${!u.viaPassword && !u.verified && !u.blocked && (!u.inGuild || !u.creator) ? `<p class="msg info" style="margin-top:16px">${!u.inGuild ? 'Join the MTC Discord server, then log out and in again.' : 'Ask an admin in Discord for the Creator role, then log out and in again.'} You need both to register for events.</p>` : ''}
     </div>
     ${u.viaPassword ? '' : '<div class="card" id="setup"></div>'}
-    ${u.viaPassword ? '' : '<div class="card" id="myBadges" hidden><h2>MY BADGES</h2><div class="bdgrow"></div><p class="soft small" style="margin-top:10px">Earn more by playing events, winning and sharing in the showcase. <a href="/leaderboard.html">See the leaderboard</a></p></div>'}
+    ${u.viaPassword ? '' : '<div class="card" id="myBadges" hidden><h2>MY BADGES</h2><div class="bdgrow"></div><p class="soft small" style="margin-top:10px">Earn more by playing events, winning and sharing in the showcase. <a href="/leaderboard">See the leaderboard</a></p></div>'}
     <div class="grid2">
       <div class="card"><h2>MY EVENTS</h2>${regs.registrations.length ? `<div class="list">${regs.registrations.slice().reverse().map(r => `
-        <div class="item"><div class="grow"><b><a href="/event.html?slug=${encodeURIComponent(r.event.slug || '')}" style="color:var(--ink)">${esc(r.event.title || 'Event')}</a></b><br><span class="soft small">${esc(r.event.dateLabel || '')}${r.team ? ' · Team ' + esc(r.team) : ''}</span></div>${badge(r.status)}</div>`).join('')}</div>`
+        <div class="item"><div class="grow"><b><a href="/event?slug=${encodeURIComponent(r.event.slug || '')}" style="color:var(--ink)">${esc(r.event.title || 'Event')}</a></b><br><span class="soft small">${esc(r.event.dateLabel || '')}${r.team ? ' · Team ' + esc(r.team) : ''}</span></div>${badge(r.status)}</div>`).join('')}</div>`
         : '<p class="soft">You have not registered for an event yet.</p><a class="btn sm" href="/#events">SEE EVENTS</a>'}</div>
       <div class="card" id="prof"></div>
     </div>`;

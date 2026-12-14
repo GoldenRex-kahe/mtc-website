@@ -4,22 +4,22 @@
   'use strict';
   const el = document.getElementById('nav'); if (!el) return;
   const esc = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const path = location.pathname.replace(/\/index\.html$/, '/');
+  const path = location.pathname.replace(/\/index\.html$/, '/').replace(/\.html$/, '');   // clean address: /event, /admin...
   const home = path === '/';
   const LINKS = [['home', 'Home', '/'], ['events', 'Events', '/#events'], ['team', 'Team', '/#team'], ['creators', 'Creators', '/#creators'],
-    ['showcase', 'Showcase', '/#showcase'], ['leaderboard', 'Leaderboard', '/leaderboard.html'], ['community', 'Community', '/community.html'], ['about', 'About', '/#about']];
-  const pageKey = { '/event.html': 'events', '/account.html': 'account', '/admin.html': 'admin', '/leaderboard.html': 'leaderboard', '/community.html': 'community' }[path] || '';
+    ['showcase', 'Showcase', '/#showcase'], ['leaderboard', 'Leaderboard', '/leaderboard'], ['community', 'Community', '/community'], ['about', 'About', '/#about']];
+  const pageKey = { '/event': 'events', '/account': 'account', '/admin': 'admin', '/leaderboard': 'leaderboard', '/community': 'community' }[path] || '';
 
   el.className = 'mtcnav' + (home ? ' clear' : '');
   el.setAttribute('aria-label', 'Site');
   el.innerHTML = `<a class="brand" href="/"><img src="/assets/logo.png" alt=""><span>MTC</span></a>
     <ul id="navList">
       ${LINKS.map(([k, label, href]) => `<li><a href="${href}" data-k="${k}">${label}</a></li>`).join('')}
-      <li id="navAdmin" hidden><a href="/admin.html" data-k="admin">Admin</a></li>
-      <li class="mobile"><a class="join-link" href="/apply.html">APPLY TO JOIN MTC</a></li>
+      <li id="navAdmin" hidden><a href="/admin" data-k="admin">Admin</a></li>
+      <li class="mobile"><a class="join-link" href="/apply">APPLY TO JOIN MTC</a></li>
     </ul>
-    <a class="acct out" id="navWho" href="/account.html" data-k="account"><span>LOG IN</span></a>
-    <a class="join join-link" href="/apply.html">JOIN</a>
+    <a class="acct out" id="navWho" href="/account" data-k="account"><span>LOG IN</span></a>
+    <a class="join join-link" href="/apply">JOIN</a>
     <button class="menu" id="menuBtn" type="button" aria-expanded="false" aria-controls="navList">MENU</button>`;
 
   /* highlight */
@@ -47,7 +47,7 @@
 
   /* BETA tag (bottom right) while the website is new: set BETA to false to remove it */
   const BETA = true;
-  if (BETA && path !== '/admin.html' && !document.getElementById('betaTag')) {
+  if (BETA && path !== '/admin' && !document.getElementById('betaTag')) {
     document.head.insertAdjacentHTML('beforeend', `<style>
       #betaTag{position:fixed;right:14px;bottom:14px;z-index:44;display:flex;align-items:center;gap:7px;padding:7px 10px 7px 9px;background:#150e08ee;border:2px solid #000;box-shadow:0 0 0 2px #F7931E,0 6px 18px #0009;color:#F7EBD8;font:8px/1 "Press Start 2P",monospace;letter-spacing:.08em;cursor:default;user-select:none}
       #betaTag i{width:6px;height:6px;background:#F7931E;box-shadow:0 0 6px #F7931E;animation:betaP 2s ease-in-out infinite}
@@ -71,8 +71,8 @@
   }
 
   /* pop-up video (trailer / announcement) set in Admin > Events */
-  if (path !== '/admin.html') { const ps = document.createElement('script'); ps.src = '/assets/promo.js'; ps.defer = true; document.body.appendChild(ps); }
-  if (path !== '/admin.html') { const ss = document.createElement('script'); ss.src = '/assets/seasonal.js'; ss.defer = true; document.body.appendChild(ss); }   // snow, Diwali lights... (Admin > Seasonal theme)
+  if (path !== '/admin') { const ps = document.createElement('script'); ps.src = '/assets/promo.js'; ps.defer = true; document.body.appendChild(ps); }
+  if (path !== '/admin') { const ss = document.createElement('script'); ss.src = '/assets/seasonal.js'; ss.defer = true; document.body.appendChild(ss); }   // snow, Diwali lights... (Admin > Seasonal theme)
 
   /* phone menu */
   const b = el.querySelector('#menuBtn');
@@ -94,10 +94,10 @@
     w.innerHTML = `${u.avatar ? `<img src="${esc(u.avatar)}" alt="">` : `<b class="ini" aria-hidden="true">${esc([...u.name][0] || '?')}</b>`}<span>${esc(u.name)}</span>`;
     w.setAttribute('aria-label', 'Your account: ' + u.name);
     if (u.admin) el.querySelector('#navAdmin').hidden = false;
-    if (d.maintenance) { const bar = document.createElement('a'); bar.href = '/admin.html'; bar.className = 'setupbar'; bar.style.background = '#c0392b'; bar.style.color = '#fff';
+    if (d.maintenance) { const bar = document.createElement('a'); bar.href = '/admin'; bar.className = 'setupbar'; bar.style.background = '#c0392b'; bar.style.color = '#fff';
       bar.textContent = '🔒 Admin-only mode is ON: visitors see the "Back soon" page. Turn it off in Admin.'; el.appendChild(bar); }
-    if (u.needsSetup && u.inGuild && !/\/account\.html$/.test(location.pathname)) {
-      const bar = document.createElement('a'); bar.href = '/account.html'; bar.className = 'setupbar';
+    if (u.needsSetup && u.inGuild && !/\/account(\.html)?$/.test(location.pathname)) {
+      const bar = document.createElement('a'); bar.href = '/account'; bar.className = 'setupbar';
       bar.textContent = 'Finish setting up: add your Minecraft username →'; el.appendChild(bar);
     }
     mark(pageKey || (el.querySelector('[aria-current]') || {}).dataset?.k || '');

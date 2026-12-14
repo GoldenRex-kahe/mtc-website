@@ -258,7 +258,7 @@ module.exports = function install(x) {
     if (list('badgeAwards').some(a => a.badgeId === b.id && a.userId === uid)) throw err(409, 'They already have this badge.');
     const a = { id: id(), badgeId: b.id, userId: uid, reason: str(body.reason, 120), at: now(), by: u.name };
     list('badgeAwards').push(a); store.save();
-    alertUser(uid, 'community', { title: `${b.icon} You got a badge: ${b.name}`, color: 'ok', text: `MTC gave you the **${b.name}** badge${a.reason ? `: ${a.reason}` : b.desc ? `: ${b.desc}` : ''}. It shows on the leaderboard and your profile.`, buttons: [{ label: 'Leaderboard', url: site() + '/leaderboard.html', emoji: '🏆' }] });
+    alertUser(uid, 'community', { title: `${b.icon} You got a badge: ${b.name}`, color: 'ok', text: `MTC gave you the **${b.name}** badge${a.reason ? `: ${a.reason}` : b.desc ? `: ${b.desc}` : ''}. It shows on the leaderboard and your profile.`, buttons: [{ label: 'Leaderboard', url: site() + '/leaderboard', emoji: '🏆' }] });
     return { ok: true, award: a };
   });
   on('DELETE', '/api/admin/badge-awards/:id', async (req, res, p) => { needAdmin(req); D().badgeAwards = list('badgeAwards').filter(a => a.id !== p.id); store.save(); return { ok: true }; });
@@ -347,7 +347,7 @@ module.exports = function install(x) {
     const rows = [];
     const btns = q.options.map((o, i) => ({ type: 2, style: open ? 1 : 2, custom_id: `poll:${q.id}:${o.id}`, label: unmd(o.text).slice(0, 80), emoji: { name: NUM[i] || '🗳️' }, disabled: !open }));
     for (let i = 0; i < btns.length; i += 5) rows.push({ type: 1, components: btns.slice(i, i + 5) });
-    rows.push({ type: 1, components: [{ type: 2, style: 5, label: 'Open on the website', url: site() + '/community.html#poll-' + q.id, emoji: { name: '🌐' } }] });
+    rows.push({ type: 1, components: [{ type: 2, style: 5, label: 'Open on the website', url: site() + '/community#poll-' + q.id, emoji: { name: '🌐' } }] });
     return { embeds: [{ title: (st === 'closed' ? '🔒 ' : '') + unmd(q.question), description: ((q.note ? q.note + '\n\n' : '') + status).trim().slice(0, 4000), color: open ? 0xF7931E : st === 'soon' ? 0x3a78b8 : 0x5c5c5c, fields,
       footer: { text: st === 'soon' ? 'The vote buttons unlock when voting opens' : q.multi ? 'Pick as many as you like · tap again to remove · one vote per member, here or on the website' : 'Tap a button to vote · tap another to change · one vote per member, here or on the website' } }],
       components: rows };
@@ -382,7 +382,7 @@ module.exports = function install(x) {
       ...q.options.map((o, i) => o.details ? `**${NUM[i] || '•'} ${unmd(o.text)}**\n${o.details.split('\n').map(l => l.replace(/^\s*[*-]\s+/, '• ')).join('\n')}` : ''),
       q.outro || '',
       st === 'closed' ? '🔒 **Voting is closed.**'
-        : `${rule_ ? rule_ + ' Other votes are not counted.\n' : ''}-# Vote below or [on the website](<${site()}/community.html#poll-${q.id}>) · one vote per member · your latest vote counts`];
+        : `${rule_ ? rule_ + ' Other votes are not counted.\n' : ''}-# Vote below or [on the website](<${site()}/community#poll-${q.id}>) · one vote per member · your latest vote counts`];
     let t = parts.filter(Boolean).join('\n\n');
     if (t.length > 2000) t = t.slice(0, 1990) + '…';
     return t;
@@ -453,12 +453,12 @@ module.exports = function install(x) {
     const pct = n => f.picks ? Math.round(n / f.picks * 100) + '%' : '0%';
     const map = { poll_win: f.winTxt, poll_win_votes: String(f.best), poll_win_percent: pct(f.best), poll_question: unmd(q.question), poll_total: String(f.total),
       poll_results: q.options.map((o, i) => `${NUM[i] || '•'} ${unmd(o.text)}: ${f.tally[o.id]} vote${f.tally[o.id] === 1 ? '' : 's'} (${pct(f.tally[o.id])})`).join('\n'),
-      poll_link: `${site()}/community.html#poll-${q.id}`, event: ev ? ev.title : '' };
+      poll_link: `${site()}/community#poll-${q.id}`, event: ev ? ev.title : '' };
     return String(tpl || '').replace(/\{(poll_win_votes|poll_win_percent|poll_win|poll_question|poll_total|poll_results|poll_link|event)\}/g, (m, k) => map[k]);
   }
   function resultEmbed(q) {
     const f = resultFacts(q);
-    return { title: `🏁 Poll result: ${unmd(q.question)}`.slice(0, 256), url: `${site()}/community.html#poll-${q.id}`, color: 0xD4AF37,
+    return { title: `🏁 Poll result: ${unmd(q.question)}`.slice(0, 256), url: `${site()}/community#poll-${q.id}`, color: 0xD4AF37,
       description: (f.win.length ? (f.win.length > 1 ? `🤝 **Tie:** ${f.win.map(o => '**' + unmd(o.text) + '**').join(' and ')} with ${f.best} vote${f.best === 1 ? '' : 's'} each` : `🏆 **${unmd(f.win[0].text)}** wins with ${f.best} vote${f.best === 1 ? '' : 's'}`) : 'Nobody voted.')
         + '\n\n' + q.options.map((o, i) => `${NUM[i] || '•'} **${unmd(o.text)}**\n${bar(f.tally[o.id], f.picks)} ${f.tally[o.id]} vote${f.tally[o.id] === 1 ? '' : 's'}${f.picks ? ` · ${Math.round(f.tally[o.id] / f.picks * 100)}%` : ''}`).join('\n'),
       footer: { text: `${f.total} member${f.total === 1 ? '' : 's'} voted · MTC` }, timestamp: new Date().toISOString() };
@@ -613,9 +613,9 @@ module.exports = function install(x) {
       { name: 'Status', value: SUG_STATUS[s.status] || 'New', inline: true }];
     if (s.reply) fields.push({ name: '💬 MTC reply', value: String(s.reply).slice(0, 1024) });
     return { embeds: [{ author: { name: `${s.name || 'A member'} suggested an event`, ...(s.avatar ? { icon_url: s.avatar } : {}) }, title: `💡 ${s.title}`.slice(0, 256),
-      url: `${site()}/community.html#ideas`, description: String(s.text || '').slice(0, 4000), color: SUG_COLOR[s.status] || SUG_COLOR.new, fields,
+      url: `${site()}/community#ideas`, description: String(s.text || '').slice(0, 4000), color: SUG_COLOR[s.status] || SUG_COLOR.new, fields,
       footer: { text: `👍 ${up}  👎 ${dn}  ·  Score ${up - dn >= 0 ? '+' : ''}${up - dn} (👍 minus 👎)  ·  vote here or on the website${s.editedAt ? '  ·  edited' : ''}` } }],
-      components: [{ type: 1, components: [{ type: 2, style: 5, label: 'See all ideas', url: `${site()}/community.html#ideas`, emoji: { name: '💡' } }] }] };
+      components: [{ type: 1, components: [{ type: 2, style: 5, label: 'See all ideas', url: `${site()}/community#ideas`, emoji: { name: '💡' } }] }] };
   }
   async function postIdea(s) {
     const ch = ideasCh(); if (!ch || s.hidden || s.dc) return;
@@ -693,7 +693,7 @@ module.exports = function install(x) {
     store.save(); refreshIdea(s);
     if (s.status !== before) alertUser(s.userId, 'community', { title: `💡 Your idea "${s.title}": ${SUG_STATUS[s.status]}`, color: s.status === 'declined' ? 'no' : 'ok',
       text: (s.status === 'planned' ? 'MTC is planning an event from your idea!' : s.status === 'done' ? 'Your idea became an MTC event. Thank you!' : s.status === 'declined' ? 'MTC will not run this one for now.' : 'Your idea was updated.') + (s.reply ? `\n\n**Admin reply:** ${s.reply}` : ''),
-      buttons: [{ label: 'See ideas', url: site() + '/community.html#ideas', emoji: '💡' }] });
+      buttons: [{ label: 'See ideas', url: site() + '/community#ideas', emoji: '💡' }] });
     return { ok: true };
   });
   // the ideas channel: picking one posts every idea that is not there yet (and new ones from then on); none = stop
@@ -764,7 +764,7 @@ module.exports = function install(x) {
     needAdmin(req); const e = evById(p.id); if (!e || e.status !== 'completed') throw err(400, 'Mark the event as completed first.');
     const done = new Set(list('feedback').filter(q => q.eventId === e.id).map(q => q.userId));
     const to = D().registrations.filter(r => r.eventId === e.id && r.status === 'approved' && !done.has(r.userId) && /^\d{15,}$/.test(r.userId));
-    for (const r of to) alertUser(r.userId, 'community', { title: `⭐ How was ${e.title}?`, text: `Thanks for playing **${e.title}**! Rate it in 10 seconds so the next event is even better.`, buttons: [{ label: 'Rate the event', url: site() + '/event.html?slug=' + encodeURIComponent(e.slug) + '#feedback', emoji: '⭐' }] });
+    for (const r of to) alertUser(r.userId, 'community', { title: `⭐ How was ${e.title}?`, text: `Thanks for playing **${e.title}**! Rate it in 10 seconds so the next event is even better.`, buttons: [{ label: 'Rate the event', url: site() + '/event?slug=' + encodeURIComponent(e.slug) + '#feedback', emoji: '⭐' }] });
     e.feedbackAsked = now(); store.save(); return { ok: true, sent: to.length };
   });
 
@@ -831,7 +831,7 @@ module.exports = function install(x) {
         const regs = D().registrations.filter(r => r.eventId === e.id && r.status === 'approved' && /^\d{15,}$/.test(r.userId));
         for (const r of regs) alertUser(r.userId, 'reminder', { title: `⏰ ${e.title} starts in ${mark === 60 ? '1 hour' : '10 minutes'}`, color: 'new',
           text: `Get ready! **${e.title}** starts <t:${Math.floor(new Date(e.start) / 1000)}:R>.${r.team ? `\nYour team: **${r.team}**` : ''}${e.serverInfo ? '\n\n**Server**\n```\n' + e.serverInfo + '\n```' : ''}`,
-          buttons: [{ label: 'Event page', url: site() + '/event.html?slug=' + encodeURIComponent(e.slug), emoji: '🔗' }] });
+          buttons: [{ label: 'Event page', url: site() + '/event?slug=' + encodeURIComponent(e.slug), emoji: '🔗' }] });
         store.save();
       }
     }
@@ -937,6 +937,9 @@ module.exports = function install(x) {
   const abs = u => !u ? '' : /^https?:/.test(u) ? u : site() + u;
   const left = iso => { const ms = new Date(iso).getTime() - Date.now(); if (!(ms > 0)) return ''; const d = Math.floor(ms / 864e5), h = Math.floor(ms % 864e5 / 36e5), m = Math.floor(ms % 36e5 / 6e4); return d ? `${d}d ${h}h` : h ? `${h}h ${m}m` : `${m}m`; };
   const ST = { soon: '⏳ Coming soon', open: '🟢 Registration open', live: '🔴 LIVE NOW', completed: '🏁 Finished', unsuccessful: '⚠️ Unsuccessful', cancelled: '⛔ Cancelled' };
+  let creatorBoard = null;
+  const made = r => [[r.videos, 'video'], [r.streams, 'stream'], [r.shorts, 'short']].filter(x => x[0]).map(([n, w]) => `${n} ${w}${n === 1 ? '' : 's'}`).join(', ');
+  const medal = ['🥇', '🥈', '🥉'];
   function previewFor(pathname, sp) {
     const base = { title: 'MC Thamizh Creators (MTC)', text: 'The community for Tamil Minecraft creators: events, showcase, creators and more.', image: '/assets/logo.png', big: false };
     try {
@@ -953,7 +956,20 @@ module.exports = function install(x) {
         if (c) return { title: `${c[1].channelName || k} | MTC creator`, text: `A verified MC Thamizh Creators member${c[1].mc ? ` · ⛏️ ${c[1].mc}` : ''}. Latest Minecraft videos, events and badges.`, image: c[1].logo || base.image };
         return { ...base, title: 'MTC creator' };
       }
-      if (pathname === '/leaderboard.html') { const top = standings(currentSeason()).slice(0, 3); return { title: 'Leaderboard | MTC', text: top.length ? '🏆 ' + top.map((r, i) => `${['🥇', '🥈', '🥉'][i]} ${r.name} (${r.points})`).join('  ') : 'Season points, wins and badges.', image: base.image }; }
+      if (pathname === '/leaderboard.html' && sp.get('tab') === 'creators') {
+        const L = creatorBoard ? creatorBoard.latest() : { rows: [] }, top = (L.rows || []).slice(0, 3), H = L.hall;
+        const lines = top.length ? top.map((r, i) => `${medal[i]} ${r.name} · ${r.points} pts${made(r) ? ` (${made(r)})` : ''}`)
+          : H ? [`🏆 ${creatorBoard.monthName(H[0])} winners:`, ...H[1].top.slice(0, 3).map((r, i) => `${medal[i]} ${r.name} · ${r.points} pts`)] : [];
+        return { title: `🎬 Creator leaderboard${L.name ? ' · ' + L.name : ''} | MTC`, text: [...lines, 'Monthly season for MTC creators, counted from Minecraft uploads (not subscribers). Top 3 are crowned every month.'].join('\n'), image: top[0] && top[0].logo || base.image };
+      }
+      if (pathname === '/leaderboard.html') {
+        const ss = seasonCfg().seasons, q = sp.get('season'), season = q === 'all' ? null : ss.find(s => s.id === q) || currentSeason(), top = standings(season).slice(0, 3);
+        return { title: `🏆 Event leaderboard${season ? ' · ' + season.name : ' · All time'} | MTC`,
+          text: [...top.map((r, i) => `${medal[i]} ${r.name} · ${r.points} pts (${r.events} event${r.events === 1 ? '' : 's'}, ${r.wins} win${r.wins === 1 ? '' : 's'})`), top.length ? 'Points from MTC events: play, place, win and earn badges.' : 'Season points, wins and badges from MTC events.'].join('\n'), image: base.image };
+      }
+      if (pathname === '/about.html') return { ...base, title: 'About MTC | MC Thamizh Creators', text: 'Who we are: the community for Tamil Minecraft creators, our team, our monthly events and how to join.' };
+      if (pathname === '/account.html') return { ...base, title: 'Your account | MTC', text: 'Log in with Discord to set your Minecraft name, see your events, badges and team.' };
+      if (pathname === '/admin.html') return { ...base, title: 'MTC staff', text: 'Staff area of MC Thamizh Creators.' };
       if (pathname === '/community.html') { const open = list('polls').filter(pollOpen).length; return { title: 'Community | MTC', text: (open ? `🗳️ ${open} poll${open > 1 ? 's' : ''} open · ` : '') + 'Vote for the next event, share your event ideas and find a team.', image: base.image }; }
       if (pathname === '/apply.html') return { ...base, title: 'Join MTC', text: 'Apply to join MC Thamizh Creators, the community for Tamil Minecraft YouTubers.' };
       if (pathname === '/' || pathname === '/index.html') {
@@ -964,7 +980,7 @@ module.exports = function install(x) {
     return base;
   }
   function previewTags(pathname, sp) {
-    const p = previewFor(pathname, sp), url = site() + pathname + (sp.toString() ? '?' + sp : '');
+    const p = previewFor(pathname, sp), url = site() + (pathname.replace(/\.html$/, '').replace(/^\/index$/, '/') || '/') + (sp.toString() ? '?' + sp : '');
     return [`<meta property="og:site_name" content="MC Thamizh Creators">`, `<meta property="og:type" content="website">`, `<meta property="og:url" content="${esc(url)}">`,
       `<meta property="og:title" content="${esc(p.title)}">`, `<meta property="og:description" content="${esc(p.text)}">`, `<meta name="description" content="${esc(p.text.split('\n').pop())}">`,
       `<meta property="og:image" content="${esc(abs(p.image))}">`, `<meta name="twitter:card" content="${p.big ? 'summary_large_image' : 'summary'}">`, `<meta name="theme-color" content="#F7931E">`,
@@ -1068,5 +1084,5 @@ module.exports = function install(x) {
   });
 
   const liveList = () => [...live.values()].map(l => ({ name: l.creator.name, title: l.title, url: 'https://www.youtube.com/watch?v=' + l.videoId, since: l.since }));
-  return { onIdeaReaction, onPollButton, onPollVote, pollMayVote: mayVote, pollStateOf: pollState, liveOf, liveList, bannerOf, bannerCached, previewTags, describeExtra, badgesOf, NO_LOG: ['POST /api/polls/:id/vote', 'POST /api/suggestions/:id/vote'] };
+  return { setCreatorBoard: cb => { creatorBoard = cb; }, onIdeaReaction, onPollButton, onPollVote, pollMayVote: mayVote, pollStateOf: pollState, liveOf, liveList, bannerOf, bannerCached, previewTags, describeExtra, badgesOf, NO_LOG: ['POST /api/polls/:id/vote', 'POST /api/suggestions/:id/vote'] };
 };

@@ -119,7 +119,7 @@ module.exports = function install(x) {
     const embed = { author: { name: `☠ ${clean(name)} died`, icon_url: head(name, e.uuid) }, description: clean(e.msg) ? `*${clean(e.msg)}*` : '', color: 0x8b1a1a, fields,
       thumbnail: { url: head(name, e.uuid) }, footer: { text: `Snapshot ${String(e.id).slice(0, 40)} · Give the items back in Admin → MC Server → Player inventories` }, timestamp: new Date(at * 1000).toISOString() };
     discord.send(ch, { embeds: [embed], allowed_mentions: { parse: [] },
-      components: [{ type: 1, components: [{ type: 2, style: 5, label: 'Give items back', emoji: { name: '🎒' }, url: cfg.publicUrl + '/admin.html#server' }] }] })
+      components: [{ type: 1, components: [{ type: 2, style: 5, label: 'Give items back', emoji: { name: '🎒' }, url: cfg.publicUrl + '/admin#server' }] }] })
       .catch(x2 => logErr('death log', x2));
   }
 

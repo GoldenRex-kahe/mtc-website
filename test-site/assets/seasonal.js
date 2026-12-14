@@ -6,7 +6,7 @@
    Visitors can switch it off with the round button; people who ask for less motion get still decorations.
    ?season=diwali in the address previews one season on that page. */
 (() => {
-  if (location.pathname === '/admin.html') return;
+  if (/^\/admin(\.html)?$/.test(location.pathname)) return;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const ls = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
   const istNow = () => new Date(Date.now() + 330 * 6e4);
