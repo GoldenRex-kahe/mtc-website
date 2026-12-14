@@ -638,7 +638,7 @@ html,body{max-width:100%;overflow-x:clip}
 
 <section class="sec" id="cotm" hidden>
   <h2 class="reveal">CREATORS OF THE MONTH</h2>
-  <p class="lead reveal" id="cmLead">The MTC creators who made the most this month. Counted from their Minecraft uploads, not subscribers.</p>
+  <p class="lead reveal" id="cmLead">The MTC creators who made the most this month. Counted from their Minecraft uploads.</p>
   <div class="cm-ends" id="cmEnds" hidden></div>
   <div class="cm-pod" id="cmPod"></div>
   <div class="cm-cta"><a class="btn ghost" href="/leaderboard?tab=creators">FULL CREATOR LEADERBOARD &gt;</a></div>
@@ -758,7 +758,7 @@ html,body{max-width:100%;overflow-x:clip}
 (async()=>{
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let d;try{d=await fetch('/api/creator-board').then(r=>r.json())}catch{return}
-  let rows=(d.rows||[]).slice(0,3),title='CREATORS OF THE MONTH',lead=`The MTC creators who made the most in ${esc(d.name)}. Counted from their Minecraft uploads, not subscribers.`;
+  let rows=(d.rows||[]).slice(0,3),title='CREATORS OF THE MONTH',lead=`The MTC creators who made the most in ${esc(d.name)}. Counted from their Minecraft uploads.`;
   if(!rows.length&&d.hall&&d.hall.length){rows=d.hall[0].winners.slice(0,3);lead=`The winners of ${esc(d.hall[0].name)}. A new month has started: upload Minecraft videos, streams or shorts to get on the podium.`}
   if(!rows.length)return;
   const sec=document.getElementById('cotm');sec.hidden=false;document.getElementById('cmLead').innerHTML=lead;
