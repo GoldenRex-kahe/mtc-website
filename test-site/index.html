@@ -301,6 +301,26 @@ footer{padding:28px 6vw;color:var(--soft);font-size:13px;display:flex;justify-co
 @media(max-width:760px){.staff{padding:80px 5vw 70px}.stage{grid-template-columns:1fr;gap:18px}.solo{order:-1;height:360px;min-height:0}.copy{text-align:left}.copy p{min-height:5em}}
 /* ===== MOBILE ===== */
 .sec,.staff,.close,.show{overflow-x:clip}
+/* creators of the month: the top 3 of the creator leaderboard, standing on a podium in their own skins */
+#cotm{padding-bottom:40px}
+.cm-ends{display:inline-block;background:#1a110a;border:3px solid #000;padding:8px 14px;font-weight:700;margin:-30px 0 30px}
+.cm-ends b{font-family:var(--display);font-size:12px;color:var(--accent)}
+.cm-pod{display:grid;grid-template-columns:repeat(3,minmax(0,250px));justify-content:center;align-items:end;gap:18px}
+.cm-p{text-align:center;position:relative;min-width:0;display:flex;flex-direction:column;align-items:center;text-decoration:none;color:inherit}
+.cm-p canvas{width:180px;height:260px;display:block;margin-bottom:-6px;filter:drop-shadow(0 10px 8px #0008)}
+.cm-p.r1 canvas{width:220px;height:310px}
+.cm-crown{font-size:30px;line-height:1;height:34px;color:#e0b528;filter:drop-shadow(0 0 10px #e0b52899);animation:cmFloat 2.4s ease-in-out infinite}
+@keyframes cmFloat{50%{transform:translateY(-6px)}}
+.cm-nm{font-weight:800;font-size:17px;max-width:100%;overflow-wrap:anywhere;display:flex;align-items:center;gap:8px;justify-content:center;margin:10px 0 4px}
+.cm-nm img{width:26px;height:26px;border:2px solid #000;flex:none}
+.cm-pt{font-family:var(--display);font-size:15px;color:var(--accent);margin-bottom:6px}
+.cm-made{font-size:12px;color:var(--soft);min-height:18px;margin-bottom:10px}
+.cm-step{width:100%;border:3px solid #000;font-family:var(--display);color:#000;display:grid;place-items:center;font-size:26px;box-shadow:inset 0 6px 0 #ffffff55,inset 0 -8px 0 #0003}
+.r1 .cm-step{background:#e0b528;height:120px;box-shadow:inset 0 6px 0 #ffffff66,inset 0 -8px 0 #0003,0 0 40px #e0b52855}
+.r2 .cm-step{background:#c9cdd2;height:86px}.r3 .cm-step{background:#c07a3d;height:62px}
+.cm-p:hover .cm-nm{color:var(--accent)}
+.cm-cta{text-align:center;margin-top:30px}
+@media(max-width:700px){.cm-pod{grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}.cm-p canvas{width:100px;height:150px}.cm-p.r1 canvas{width:120px;height:175px}.cm-nm{font-size:13px}.cm-nm img{display:none}.cm-made{display:none}.cm-pt{font-size:11px}.cm-step{font-size:18px}.r1 .cm-step{height:80px}.r2 .cm-step{height:58px}.r3 .cm-step{height:42px}.cm-crown{font-size:22px;height:26px}}
 html,body{max-width:100%;overflow-x:clip}
 @media(max-width:760px){
   .btn{min-height:46px;display:inline-flex;align-items:center;justify-content:center;padding:14px 18px}
@@ -616,6 +636,14 @@ html,body{max-width:100%;overflow-x:clip}
   </div>
 </section>
 
+<section class="sec" id="cotm" hidden>
+  <h2 class="reveal">CREATORS OF THE MONTH</h2>
+  <p class="lead reveal" id="cmLead">The MTC creators who made the most this month. Counted from their Minecraft uploads, not subscribers.</p>
+  <div class="cm-ends" id="cmEnds" hidden></div>
+  <div class="cm-pod" id="cmPod"></div>
+  <div class="cm-cta"><a class="btn ghost" href="/leaderboard.html?tab=creators">FULL CREATOR LEADERBOARD &gt;</a></div>
+</section>
+
 <section class="sec" id="creators">
   <h2 class="reveal">THE CREATORS</h2>
   <p class="lead reveal">Everyone with the Creator role in our Discord. Tap a card to see their profile.</p>
@@ -725,6 +753,33 @@ html,body{max-width:100%;overflow-x:clip}
 <script src="/assets/nav.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/skinview3d@3.0.1/bundles/skinview3d.bundle.js"></script>
 <script src="scene.js"></script>
+<script>
+/* CREATORS OF THE MONTH: this month's top 3 (or last month's winners while nobody has uploaded yet) in their own skins */
+(async()=>{
+  const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  let d;try{d=await fetch('/api/creator-board').then(r=>r.json())}catch{return}
+  let rows=(d.rows||[]).slice(0,3),title='CREATORS OF THE MONTH',lead=`The MTC creators who made the most in ${esc(d.name)}. Counted from their Minecraft uploads, not subscribers.`;
+  if(!rows.length&&d.hall&&d.hall.length){rows=d.hall[0].winners.slice(0,3);lead=`The winners of ${esc(d.hall[0].name)}. A new month has started: upload Minecraft videos, streams or shorts to get on the podium.`}
+  if(!rows.length)return;
+  const sec=document.getElementById('cotm');sec.hidden=false;document.getElementById('cmLead').innerHTML=lead;
+  if(d.current&&d.rows&&d.rows.length){const end=new Date(d.endsAt).getTime(),el=document.getElementById('cmEnds');el.hidden=false;
+    const show=()=>{const s=Math.max(0,(end-Date.now())/1e3);el.innerHTML=`⏳ This season ends in <b>${Math.floor(s/86400)}d ${Math.floor(s%86400/3600)}h ${Math.floor(s%3600/60)}m</b>`};show();setInterval(show,30e3)}
+  const made=r=>[[r.videos,'video'],[r.streams,'stream'],[r.shorts,'short']].filter(x=>x[0]).map(([n,w])=>n+' '+w+(n===1?'':'s')).join(' · ');
+  const order=[1,0,2].filter(i=>rows[i]);
+  document.getElementById('cmPod').innerHTML=order.map(i=>{const r=rows[i],k=i+1,href=r.username?'/creator.html?u='+encodeURIComponent(r.username):'/leaderboard.html?tab=creators';
+    return `<a class="cm-p r${k}" href="${href}" aria-label="#${k} ${esc(r.name)}, ${r.points} points"><div class="cm-crown" aria-hidden="true">${k===1?'♛':''}</div><canvas data-skin="${esc(r.skin||'/api/skin/Steve')}" data-k="${k}"></canvas>
+      <div class="cm-nm">${r.logo?`<img src="${esc(r.logo)}" alt="" referrerpolicy="no-referrer" loading="lazy">`:''}<span>${esc(r.name)}</span></div><div class="cm-pt">${r.points} PTS</div><div class="cm-made">${esc(made(r))}</div><div class="cm-step">${k}</div></a>`}).join('');
+  if(typeof skinview3d==='undefined')return;
+  const reduce=matchMedia('(prefers-reduced-motion:reduce)').matches,views=[];
+  const start=()=>{document.querySelectorAll('#cmPod canvas').forEach(c=>{try{const k=+c.dataset.k,small=innerWidth<700,w=k===1?(small?120:220):(small?100:180);
+    const v=new skinview3d.SkinViewer({canvas:c,width:w,height:Math.round(w*1.42),skin:c.dataset.skin});v.fov=30;v.zoom=.9;v.background=null;v.controls.enableZoom=false;
+    v.playerObject.rotation.y=k===2?.45:k===3?-.45:0;
+    if(!reduce){v.animation=k===1?new skinview3d.FunctionAnimation((p,t)=>{const a=-3+Math.sin(t*4)*.2;p.skin.rightArm.rotation.x=a;p.skin.leftArm.rotation.x=a;p.skin.rightArm.rotation.z=-.3;p.skin.leftArm.rotation.z=.3;p.position.y=Math.abs(Math.sin(t*4))*.8}):new skinview3d.IdleAnimation()}
+    views.push(v)}catch(e){c.style.display='none'}})};
+  // only draw while the podium is on screen
+  const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting&&!views.length)start();views.forEach(v=>v.renderPaused=!e.isIntersecting)}),{rootMargin:'200px'});io.observe(sec);
+})();
+</script>
 <script>
 const $=s=>document.querySelector(s), reduce=matchMedia('(prefers-reduced-motion:reduce)').matches;
 const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));

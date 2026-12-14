@@ -77,7 +77,7 @@ module.exports = function install(x) {
   // ---- the board of one month
   async function board(ym, list) {
     const c = CFG(), people = list || await creators(), byId = new Map(people.map(p => [p.id, p]));
-    const rows = new Map(), get = id => { if (!rows.has(id)) { const p = byId.get(id) || {}; rows.set(id, { id, name: p.name || 'Creator', logo: p.logo || '', username: p.username || '', points: 0, videos: 0, streams: 0, shorts: 0, showcase: 0, latest: null }); } return rows.get(id); };
+    const rows = new Map(), get = id => { if (!rows.has(id)) { const p = byId.get(id) || {}; rows.set(id, { id, name: p.name || 'Creator', logo: p.logo || '', skin: p.skin || '', username: p.username || '', points: 0, videos: 0, streams: 0, shorts: 0, showcase: 0, latest: null }); } return rows.get(id); };
     const pts = { video: c.video, stream: c.stream, short: c.short };
     const perDay = new Map();   // creator|day -> uploads counted that day
     const items = Object.entries(data.items).filter(([, v]) => monthOf(v.at) === ym && byId.has(v.c) && (c.allGames || v.mc))
@@ -104,7 +104,7 @@ module.exports = function install(x) {
     const last = data.lastMonth; data.lastMonth = cur; save();
     if (data.seasons[last]) return;
     const rows = await board(last); if (!rows.length) return;
-    data.seasons[last] = { at: new Date().toISOString(), top: rows.slice(0, 10).map(r => ({ id: r.id, name: r.name, logo: r.logo, points: r.points, videos: r.videos, streams: r.streams, shorts: r.shorts, showcase: r.showcase })) };
+    data.seasons[last] = { at: new Date().toISOString(), top: rows.slice(0, 10).map(r => ({ id: r.id, name: r.name, logo: r.logo, skin: r.skin, username: r.username, points: r.points, videos: r.videos, streams: r.streams, shorts: r.shorts, showcase: r.showcase })) };
     const wins = D().settings.creatorWins = D().settings.creatorWins || {}; wins[rows[0].id] = (wins[rows[0].id] || 0) + 1;
     D().settings.creatorChamp = { id: rows[0].id, month: last };   // the Creator of the month badge moves to the new winner
     store.save(); save();
