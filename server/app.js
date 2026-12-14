@@ -982,7 +982,10 @@ async function ytVideoInfo(id) {
   if (!r.ok) throw new Error('video page ' + r.status);
   const h = await r.text(), kw = (h.match(/"keywords":\[([^\]]*)\]/) || [])[1] || '';
   let tags = ''; try { tags = JSON.parse('[' + kw + ']').join(', '); } catch { tags = kw.replace(/"/g, ' '); }
-  return { game: ytGameOf(h), tags, live: /"isLiveContent":true/.test(h) };
+  // the real date: when a live stream started, else when the video was published (the channel lists only say "3 weeks ago", Shorts not even that)
+  const when = (h.match(/"startTimestamp":"([^"]+)"/) || h.match(/"publishDate":"([^"]+)"/) || h.match(/"uploadDate":"([^"]+)"/) || [])[1] || '';
+  const t = when ? new Date(when) : null;
+  return { game: ytGameOf(h), tags, live: /"isLiveContent":true/.test(h), published: t && !isNaN(t) ? t.toISOString() : '' };
 }
 const YT_PAGE_HEADERS = { 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36', 'Accept-Language': 'en', Cookie: 'SOCS=CAI; CONSENT=PENDING+987' };
 const ytDec = t => String(t || '').replace(/&amp;/g, '&').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&#39;/g, "'");
@@ -1091,10 +1094,14 @@ function ytFull(id) {
 async function ytLatest(channelUrl) {
   const id = (String(channelUrl || '').match(/\/channel\/(UC[\w-]{22})/) || [])[1]; if (!id) return null;
   const hit = ytFeeds.get(id); if (hit && Date.now() - hit.at < 20 * 60e3) { ytFull(id); return hit.data; }
-  const [vids, streams, shorts] = await Promise.all([
+  const [vids, streams, shorts, feed] = await Promise.all([
     ytFromPage(id, 'videos').catch(() => ytFromFeed(id).then(all => all.filter(v => !v.short))).catch(e => { logErr('YouTube videos ' + id, e); return null; }),
     ytFromPage(id, 'streams').catch(e => { logErr('YouTube streams ' + id, e); return null; }),
-    ytFromPage(id, 'shorts').catch(e => { logErr('YouTube shorts ' + id, e); return null; })]);
+    ytFromPage(id, 'shorts').catch(e => { logErr('YouTube shorts ' + id, e); return null; }),
+    ytFromFeed(id).catch(() => null)]);
+  // the channel pages only say "3 weeks ago" (Shorts: nothing); the feed has the real date of the latest 15 uploads
+  const exact = new Map((feed || []).filter(v => v.published).map(v => [v.id, v.published]));
+  for (const l of [vids, streams, shorts]) for (const v of l || []) if (exact.has(v.id) && !v.live && !v.upcoming) v.published = exact.get(v.id);
   if (!vids && !streams && !shorts) return hit ? hit.data : { channelId: id, videos: [], streams: [], shorts: [], error: 'YouTube could not be reached right now.' };
   const PAGE = 12, cut = l => mcOnly(l).slice(0, PAGE);
   // "more": the first page was full, so there may be more Minecraft ones further back (LOAD MORE finds out)

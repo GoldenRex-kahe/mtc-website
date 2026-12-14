@@ -36,14 +36,15 @@ module.exports = function install(x) {
       const [videos, shorts] = await Promise.all([ytFromPage(ch, 'videos').catch(() => []), ytFromPage(ch, 'shorts').catch(() => [])]);
       list = [...videos, ...shorts];
     }
+    const exact = new Set((feed || []).filter(v => v.published).map(v => v.id));   // the feed has real dates; the channel pages only "3 weeks ago" (Shorts: none)
     list = [...list, ...streams.filter(v => !v.upcoming && !list.some(y => y.id === v.id))];
     let added = 0;
     for (const v of list) {
       if (!/^[\w-]{11}$/.test(v.id || '') || v.upcoming) continue;
       const type = streamIds.has(v.id) || v.live ? 'stream' : v.short ? 'short' : 'video';
       const old = data.items[v.id];
-      if (old) { if (old.type !== type && type === 'stream') { old.type = 'stream'; save(); } continue; }
-      data.items[v.id] = { c: c.id, type, at: v.published || new Date().toISOString(), title: String(v.title || '').slice(0, 140), mc: !!v.mc, seen: new Date().toISOString() };
+      if (old) { if (old.type !== type && type === 'stream') { old.type = 'stream'; save(); } if (exact.has(v.id) && !old.dated && type !== 'stream') { old.at = new Date(v.published).toISOString(); old.dated = 1; save(); } continue; }
+      data.items[v.id] = { c: c.id, type, at: v.published || new Date().toISOString(), title: String(v.title || '').slice(0, 140), mc: !!v.mc, seen: new Date().toISOString(), dated: exact.has(v.id) && type !== 'stream' ? 1 : 0 };
       added++; save();
     }
     await checkGames(c);
@@ -53,21 +54,26 @@ module.exports = function install(x) {
   // ("Minecraft", "Far Cry 5") decides; without one the title, then the video's own tags (see mcVerdict in app.js)
   async function checkGames(c) {
     const now = monthOf(Date.now()), d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); const prev = monthOf(d);
+    // also every upload whose date is only a guess ("3 weeks ago", or the time it was first seen for a Short): its real
+    // date comes from its own page, so an old Short seen for the first time today does not count for this month
+    let n = 0;
     for (const [id, v] of Object.entries(data.items)) {
-      if (v.c !== c.id || v.chk || ![now, prev].includes(monthOf(v.at))) continue;
+      if (v.c !== c.id || (v.chk && v.dated) || ![now, prev].includes(monthOf(v.at))) continue;
+      if (++n > 80) break;   // the rest on the next hourly check
       try {
         const info = await ytVideoInfo(id);
         v.game = String(info.game || '').slice(0, 60); v.mc = mcVerdict({ title: v.title, tags: info.tags, game: info.game, channel: c.name }); v.chk = 1;
         if (info.live && v.type === 'video') v.type = 'stream';
+        if (info.published) { v.at = info.published; v.dated = 1; }
         save();
-      } catch (e) { if (!/ 404$/.test(e.message)) break; v.chk = 1; v.mc = false; save(); }   // deleted or private: does not count
+      } catch (e) { if (!/ 404$/.test(e.message)) break; v.chk = 1; v.dated = 1; v.mc = false; save(); }   // deleted or private: does not count
       await new Promise(r => setTimeout(r, 1500));
     }
   }
   let scanning = false, lastScan = '';
   async function scanAll() {
     if (scanning || !CFG().on) return; scanning = true;
-    try { for (const c of await creators()) { await scanOne(c).catch(e => logErr('creator board ' + c.name, e)); await new Promise(r => setTimeout(r, 4000)); } lastScan = new Date().toISOString(); }
+    try { for (const c of await creators()) { await scanOne(c).catch(e => logErr('creator board ' + c.name, e)); await new Promise(r => setTimeout(r, 4000)); } lastScan = new Date().toISOString(); refreshLatest().catch(() => {}); }
     finally { scanning = false; }
     // keep the list small: nothing older than 13 months
     const cut = Date.now() - 400 * 864e5; for (const [k, v] of Object.entries(data.items)) if (new Date(v.at) < cut) delete data.items[k];
