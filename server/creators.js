@@ -47,34 +47,41 @@ module.exports = function install(x) {
       data.items[v.id] = { c: c.id, type, at: v.published || new Date().toISOString(), title: String(v.title || '').slice(0, 140), mc: !!v.mc, seen: new Date().toISOString(), dated: exact.has(v.id) && type !== 'stream' ? 1 : 0 };
       added++; save();
     }
-    await checkGames(c);
     return added;
   }
-  // is it Minecraft? Each upload of this month and last month is looked at once on its own page: YouTube's game card
-  // ("Minecraft", "Far Cry 5") decides; without one the title, then the video's own tags (see mcVerdict in app.js)
-  async function checkGames(c) {
-    const now = monthOf(Date.now()), d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); const prev = monthOf(d);
-    // also every upload whose date is only a guess ("3 weeks ago", or the time it was first seen for a Short): its real
-    // date comes from its own page, so an old Short seen for the first time today does not count for this month
-    let n = 0;
-    for (const [id, v] of Object.entries(data.items)) {
-      if (v.c !== c.id || (v.chk && v.dated) || ![now, prev].includes(monthOf(v.at))) continue;
-      if (++n > 80) break;   // the rest on the next hourly check
-      try {
-        const info = await ytVideoInfo(id);
-        v.game = String(info.game || '').slice(0, 60); v.mc = mcVerdict({ title: v.title, tags: info.tags, game: info.game, channel: c.name }); v.chk = 1;
-        if (info.live && v.type === 'video') v.type = 'stream';
-        if (info.published) { v.at = info.published; v.dated = 1; }
-        save();
-      } catch (e) { if (!/ 404$/.test(e.message)) break; v.chk = 1; v.dated = 1; v.mc = false; save(); }   // deleted or private: does not count
-      await new Promise(r => setTimeout(r, 1500));
-    }
+  // is it Minecraft, and when was it really uploaded? Each upload of this month and last month is looked at once on its own
+  // page: YouTube's game card ("Minecraft", "Far Cry 5") decides the game, else the title, then the video's own tags (see
+  // mcVerdict in app.js); the date is the stream's start time or the publish date (the channel lists only say "3 weeks
+  // ago", and Shorts nothing, so an old Short seen for the first time today must not count for this month)
+  const pending = () => { const now = monthOf(Date.now()), d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); const prev = monthOf(d);
+    return Object.entries(data.items).filter(([, v]) => !(v.chk && v.dated) && [now, prev].includes(monthOf(v.at))); };
+  async function checkOne(id, v, byId) {
+    try {
+      const info = await ytVideoInfo(id), c = byId.get(v.c) || {};
+      v.game = String(info.game || '').slice(0, 60); v.mc = mcVerdict({ title: v.title, tags: info.tags, game: info.game, channel: c.name }); v.chk = 1;
+      if (info.live && v.type === 'video') v.type = 'stream';
+      if (info.published) { v.at = info.published; v.dated = 1; }
+      save();
+    } catch (e) { if (/ 404$/.test(e.message)) { v.chk = 1; v.dated = 1; v.mc = false; save(); } }   // deleted or private: does not count
   }
+  async function checkGames(list) {   // 4 pages at a time
+    const byId = new Map((list || []).map(c => [c.id, c])), todo = pending().filter(([, v]) => byId.has(v.c));
+    Object.assign(progress, { phase: 'check', checked: 0, toCheck: todo.length });
+    let i = 0;
+    await Promise.all([0, 1, 2, 3].map(async () => { while (i < todo.length) { const [id, v] = todo[i++]; await checkOne(id, v, byId); progress.checked++; await new Promise(r => setTimeout(r, 300)); } }));
+  }
+  // what the admin card shows while a check runs
+  const progress = { phase: '', done: 0, total: 0, name: '', checked: 0, toCheck: 0, started: '' };
   let scanning = false, lastScan = '';
   async function scanAll() {
     if (scanning || !CFG().on) return; scanning = true;
-    try { for (const c of await creators()) { await scanOne(c).catch(e => logErr('creator board ' + c.name, e)); await new Promise(r => setTimeout(r, 4000)); } lastScan = new Date().toISOString(); refreshLatest().catch(() => {}); }
-    finally { scanning = false; }
+    try {
+      const list = await creators();
+      Object.assign(progress, { phase: 'channels', done: 0, total: list.length, name: '', checked: 0, toCheck: 0, started: new Date().toISOString() });
+      for (const c of list) { progress.name = c.name; await scanOne(c).catch(e => logErr('creator board ' + c.name, e)); progress.done++; await new Promise(r => setTimeout(r, 1500)); }
+      await checkGames(list);
+      lastScan = new Date().toISOString(); refreshLatest().catch(() => {});
+    } finally { scanning = false; progress.phase = ''; }
     // keep the list small: nothing older than 13 months
     const cut = Date.now() - 400 * 864e5; for (const [k, v] of Object.entries(data.items)) if (new Date(v.at) < cut) delete data.items[k];
   }
@@ -86,7 +93,7 @@ module.exports = function install(x) {
     const rows = new Map(), get = id => { if (!rows.has(id)) { const p = byId.get(id) || {}; rows.set(id, { id, name: p.name || 'Creator', logo: p.logo || '', skin: p.skin || '', username: p.username || '', points: 0, videos: 0, streams: 0, shorts: 0, showcase: 0, latest: null }); } return rows.get(id); };
     const pts = { video: c.video, stream: c.stream, short: c.short };
     const perDay = new Map();   // creator|day -> uploads counted that day
-    const items = Object.entries(data.items).filter(([, v]) => monthOf(v.at) === ym && byId.has(v.c) && (c.allGames || v.mc))
+    const items = Object.entries(data.items).filter(([, v]) => monthOf(v.at) === ym && byId.has(v.c) && v.dated && v.chk && (c.allGames || v.mc))
       .sort((a, b) => pts[b[1].type] - pts[a[1].type] || String(a[1].at).localeCompare(String(b[1].at)));   // the best kind first on a busy day
     for (const [id, v] of items) {
       const k = v.c + '|' + dayOf(v.at), n = perDay.get(k) || 0;
@@ -142,7 +149,7 @@ module.exports = function install(x) {
       months: [cur, ...Object.keys(data.seasons).filter(m => m !== cur).sort().reverse()] };
   });
   // ---- admin
-  on('GET', '/api/admin/creator-board', async req => { needAdmin(req); return { cfg: CFG(), items: Object.keys(data.items).length, lastScan, scanning }; });
+  on('GET', '/api/admin/creator-board', async req => { needAdmin(req); return { cfg: CFG(), items: Object.keys(data.items).length, waiting: pending().length, lastScan, scanning, progress: scanning ? progress : null }; });
   on('PUT', '/api/admin/creator-board', async req => {
     needAdmin(req); const b = await readBody(req), n = (v, lo, hi, d) => { const k = Math.round(+v); return isFinite(k) ? Math.max(lo, Math.min(hi, k)) : d; };
     D().settings.creatorBoard = { on: b.on !== false, video: n(b.video, 0, 100, 10), stream: n(b.stream, 0, 100, 8), short: n(b.short, 0, 100, 3), showcase: n(b.showcase, 0, 100, 15),
@@ -150,5 +157,5 @@ module.exports = function install(x) {
     store.save(); return { ok: true, cfg: CFG() };
   });
   on('POST', '/api/admin/creator-board/scan', async req => { needAdmin(req); if (scanning) throw err(409, 'Already checking YouTube.'); scanAll().catch(() => {}); return { ok: true }; });
-  return { latest: () => latest, monthName, NO_LOG: ['GET /api/creator-board'], _test: { data, board, rollover, scanOne, checkGames } };
+  return { latest: () => latest, monthName, NO_LOG: ['GET /api/creator-board'], _test: { data, board, rollover, scanOne, checkGames, scanAll, progress } };
 };

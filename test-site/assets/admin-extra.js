@@ -284,14 +284,26 @@
         <div><label for="cb_ch">Announce the winners in</label><select id="cb_ch"><option value="">The announcements channel</option></select></div></div>
       <label class="row" style="gap:8px;margin:10px 0 0"><input type="checkbox" id="cb_all"${c.allGames ? ' checked' : ''}> Count every game, not only Minecraft <span class="soft small">(off = Minecraft only, checked with YouTube's game tag on each video)</span></label>
       <label class="row" style="gap:8px;margin:6px 0 0"><input type="checkbox" id="cb_ann"${c.announce ? ' checked' : ''}> Announce the winners in Discord every month</label>
-      <div class="row" style="margin-top:12px"><span class="soft small grow">${a.items} uploads seen${a.lastScan ? ' · last checked ' + esc(new Date(a.lastScan).toLocaleString()) : ''}${a.scanning ? ' · checking now…' : ''}</span>
-        <button class="btn grey sm" id="cb_scan" type="button">CHECK YOUTUBE NOW</button><button class="btn sm" id="cb_save" type="button">SAVE</button></div>
+      <div class="row" style="margin-top:12px"><span class="grow"></span><button class="btn grey sm" id="cb_scan" type="button">CHECK YOUTUBE NOW</button><button class="btn sm" id="cb_save" type="button">SAVE</button></div>
+      <div id="cb_status" style="margin-top:10px"></div>
       <h3 style="margin-top:16px">${esc(lb.name).toUpperCase()}</h3>
       ${lb.rows.length ? `<ol class="lbmini">${lb.rows.slice(0, 10).map(r => `<li><b>#${r.rank}</b> ${esc(r.name)} <span class="soft small">${r.videos} videos · ${r.streams} streams · ${r.shorts} shorts</span><span class="pts">${r.points}</span></li>`).join('')}</ol>` : '<p class="soft small">No uploads counted yet this month.</p>'}`;
+    cbStatus(box, a);
     api('/api/admin/discord/meta').then(m => { const sel = box.querySelector('#cb_ch'); (m.channels || []).forEach(ch => sel.insertAdjacentHTML('beforeend', `<option value="${ch.id}"${ch.id === c.channel ? ' selected' : ''}># ${esc(ch.name)}</option>`)); }).catch(() => {});
     box.querySelector('#cb_save').onclick = () => api('/api/admin/creator-board', { method: 'PUT', body: { on: box.querySelector('#cb_on').checked, allGames: box.querySelector('#cb_all').checked, announce: box.querySelector('#cb_ann').checked, channel: box.querySelector('#cb_ch').value,
       ...Object.fromEntries(['video', 'stream', 'short', 'showcase', 'dailyCap', 'showcaseCap'].map(k => [k, +box.querySelector('#cb_' + k).value])) } }).then(() => { toast('Saved.'); creatorBoardCard(box); }).catch(x => toast(x.message, true));
-    box.querySelector('#cb_scan').onclick = () => api('/api/admin/creator-board/scan', { method: 'POST' }).then(() => { toast('Checking every creator\'s channel. This takes a minute or two.'); setTimeout(() => creatorBoardCard(box), 60e3); }).catch(x => toast(x.message, true));
+    box.querySelector('#cb_scan').onclick = () => api('/api/admin/creator-board/scan', { method: 'POST' }).then(() => { toast('Checking every creator\'s channel.'); setTimeout(() => api('/api/admin/creator-board').then(s => cbStatus(box, s)), 800); }).catch(x => toast(x.message, true));
+  }
+  // the check's progress: first every channel is read, then each new upload's own page (its game and real date)
+  function cbStatus(box, a) {
+    const el = box.querySelector('#cb_status'); if (!el || !document.body.contains(el)) return;
+    const p = a.progress, info = `${a.items} uploads seen${a.waiting ? ` · <b>${a.waiting}</b> waiting for their date and game` : ''}${a.lastScan ? ' · last checked ' + esc(new Date(a.lastScan).toLocaleString()) : ''}`;
+    if (!a.scanning || !p) { el.innerHTML = `<p class="soft small" style="margin:0">${info}</p>`; box.querySelector('#cb_scan').disabled = false; return; }
+    const ch = p.phase === 'channels', pc = ch ? (p.total ? p.done / p.total * 40 : 0) : 40 + (p.toCheck ? p.checked / p.toCheck * 60 : 60);
+    el.innerHTML = `<div style="height:16px;background:#0d0804;border:3px solid #000;position:relative"><i style="position:absolute;inset:0 auto 0 0;width:${Math.min(100, pc).toFixed(1)}%;background:var(--accent);transition:width .6s"></i></div>
+      <p class="small" style="margin:6px 0 0"><b>${Math.floor(pc)}%</b> · ${ch ? `Reading channels: <b>${p.done}</b> of ${p.total}${p.name ? ` (${esc(p.name)})` : ''}` : `Checking uploads (game and real date): <b>${p.checked}</b> of ${p.toCheck}`}</p>`;
+    box.querySelector('#cb_scan').disabled = true;
+    clearTimeout(cbStatus.t); cbStatus.t = setTimeout(() => api('/api/admin/creator-board').then(s => cbStatus(box, s)).catch(() => {}), 2000);
   }
 
   /* ======================================================================= SEASON & BADGES */
