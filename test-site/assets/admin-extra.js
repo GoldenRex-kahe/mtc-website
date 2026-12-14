@@ -277,7 +277,7 @@
     const [a, lb] = await Promise.all([api('/api/admin/creator-board'), api('/api/creator-board')]), c = a.cfg;
     const num = (k, l, max) => `<div><label for="cb_${k}">${l}</label><input type="number" id="cb_${k}" min="0" max="${max}" value="${c[k]}"></div>`;
     box.innerHTML = `<div class="row"><h2 style="margin:0;flex:1">CREATOR LEADERBOARD</h2><a class="btn grey sm" href="/leaderboard?tab=creators" target="_blank" rel="noopener">OPEN</a></div>
-      <p class="soft small">A monthly season for verified MTC creators, counted by itself from their YouTube channel every hour. Points come from <b>what they upload</b>, never subscribers or views. On the 1st of every month the top 3 are announced in Discord, saved in the Hall of Fame and the board starts from zero.</p>
+      <p class="soft small">A monthly season for verified MTC creators, counted by itself from their YouTube channel every hour. Points come from <b>what they upload</b>. On the 1st of every month the top 3 are announced in Discord, saved in the Hall of Fame and the board starts from zero.</p>
       <label class="row" style="gap:8px;margin:8px 0"><input type="checkbox" id="cb_on"${c.on ? ' checked' : ''}> Count uploads (turn off to pause the board)</label>
       <div class="fields">${num('video', '🎬 Points per video', 100)}${num('stream', '🔴 Points per live stream', 100)}${num('short', '⚡ Points per short', 100)}${num('showcase', '📸 Points per MTC showcase upload', 100)}
         ${num('dailyCap', 'Uploads counted per day (0 = no limit)', 20)}${num('showcaseCap', 'Showcase uploads counted per month', 50)}

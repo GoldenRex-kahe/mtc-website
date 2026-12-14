@@ -113,7 +113,7 @@ module.exports = function install(x) {
       const medal = ['🥇', '🥈', '🥉'];
       discord.send(ch, { embeds: [{ title: `🎬 Creators of ${monthName(last)}`, color: 0xF7931E,
         description: `Thanks to every MTC creator who made something this month!\n\n${rows.slice(0, 3).map((r, i) => `${medal[i]} **${r.name}** · ${r.points} points\n${[[r.videos, 'video'], [r.streams, 'stream'], [r.shorts, 'short']].filter(x => x[0]).map(([n, w]) => n + ' ' + w + (n === 1 ? '' : 's')).concat(r.showcase ? [r.showcase + ' showcase'] : []).join(' · ')}`).join('\n\n')}\n\nA new month has started: every upload counts again from zero.`,
-        footer: { text: 'Counted from uploads, not subscribers · MTC Creator leaderboard' }, url: cfg.publicUrl + '/leaderboard?tab=creators' }], allowed_mentions: { parse: [] } }).catch(e => logErr('creator month announce', e));
+        footer: { text: 'Counted from Minecraft uploads · MTC Creator leaderboard' }, url: cfg.publicUrl + '/leaderboard?tab=creators' }], allowed_mentions: { parse: [] } }).catch(e => logErr('creator month announce', e));
     }
   }
   setInterval(() => rollover().catch(e => logErr('creator rollover', e)), 10 * 60e3).unref(); setTimeout(() => rollover().catch(() => {}), 20e3);

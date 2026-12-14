@@ -960,7 +960,7 @@ module.exports = function install(x) {
         const L = creatorBoard ? creatorBoard.latest() : { rows: [] }, top = (L.rows || []).slice(0, 3), H = L.hall;
         const lines = top.length ? top.map((r, i) => `${medal[i]} ${r.name} · ${r.points} pts${made(r) ? ` (${made(r)})` : ''}`)
           : H ? [`🏆 ${creatorBoard.monthName(H[0])} winners:`, ...H[1].top.slice(0, 3).map((r, i) => `${medal[i]} ${r.name} · ${r.points} pts`)] : [];
-        return { title: `🎬 Creator leaderboard${L.name ? ' · ' + L.name : ''} | MTC`, text: [...lines, 'Monthly season for MTC creators, counted from Minecraft uploads (not subscribers). Top 3 are crowned every month.'].join('\n'), image: top[0] && top[0].logo || base.image };
+        return { title: `🎬 Creator leaderboard${L.name ? ' · ' + L.name : ''} | MTC`, text: [...lines, 'Monthly season for MTC creators, counted from Minecraft uploads. Top 3 are crowned every month.'].join('\n'), image: top[0] && top[0].logo || base.image };
       }
       if (pathname === '/leaderboard.html') {
         const ss = seasonCfg().seasons, q = sp.get('season'), season = q === 'all' ? null : ss.find(s => s.id === q) || currentSeason(), top = standings(season).slice(0, 3);
