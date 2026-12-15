@@ -156,6 +156,23 @@ module.exports = function install(x) {
       dailyCap: n(b.dailyCap, 0, 20, 3), showcaseCap: n(b.showcaseCap, 0, 50, 5), allGames: !!b.allGames, announce: b.announce !== false, channel: /^\d{15,}$/.test(String(b.channel || '')) ? String(b.channel) : '' };
     store.save(); return { ok: true, cfg: CFG() };
   });
+  // everyone with the Creator role: verified (channel on the site) or not, and how active each verified one is (their last upload)
+  on('GET', '/api/admin/creators/overview', async req => {
+    needAdmin(req);
+    const r = await discord.creatorMembers().catch(() => ({ members: [] })), ver = publicCreators(r.members), vset = new Map(ver.map(c => [c.id, c]));
+    const last = new Map(), count = new Map(), lastMc = new Map(), cut30 = Date.now() - 30 * 864e5;
+    for (const [id, v] of Object.entries(data.items)) {
+      if (!last.has(v.c) || v.at > last.get(v.c).at) last.set(v.c, { id, title: v.title, type: v.type, at: v.at, mc: !!v.mc });
+      if (v.mc && (!lastMc.has(v.c) || v.at > lastMc.get(v.c).at)) lastMc.set(v.c, { id, title: v.title, type: v.type, at: v.at });
+      if (new Date(v.at) > cut30) count.set(v.c, (count.get(v.c) || 0) + 1);
+    }
+    const pend = new Set((D().profiles || []).filter(p => p.status === 'pending').map(p => p.userId || p.id));
+    const face = id => { const g = (discord.cachedMember && discord.cachedMember(id)) || {}; return g.avatar || ''; };
+    return {
+      verified: ver.map(c => ({ id: c.id, username: c.username, name: c.name, logo: c.logo, youtube: (c.socials || {}).youtube || '', mc: c.mc || '', last: last.get(c.id) || null, lastMc: lastMc.get(c.id) || null, month: count.get(c.id) || 0 })),
+      unverified: r.members.filter(m => !vset.has(m.id)).map(m => ({ id: m.id, username: m.username, name: m.name, avatar: face(m.id), pending: pend.has(m.id) })).sort((a, b) => b.pending - a.pending || String(a.name).localeCompare(String(b.name))),
+      lastScan, source: r.source || '' };
+  });
   on('POST', '/api/admin/creator-board/scan', async req => { needAdmin(req); if (scanning) throw err(409, 'Already checking YouTube.'); scanAll().catch(() => {}); return { ok: true }; });
   return { latest: () => latest, monthName, NO_LOG: ['GET /api/creator-board'], _test: { data, board, rollover, scanOne, checkGames, scanAll, progress } };
 };

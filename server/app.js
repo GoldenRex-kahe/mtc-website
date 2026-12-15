@@ -2367,13 +2367,17 @@ const seasonal = require('./theme')({ on, D, store, err, readBody, needAdmin });
 seasonal.NO_LOG.forEach(k => NO_LOG.add(k));
 // pages get link-preview tags (title, text, picture, countdown) filled in on the server, so Discord and WhatsApp show them
 const pageCache = new Map();
+let loaderCache = { m: 0, html: '' };
+function loaderHtml() { const f = path.join(cfg.SITE, 'assets', 'loader.html'); try { const st = fs.statSync(f); if (st.mtimeMs !== loaderCache.m) loaderCache = { m: st.mtimeMs, html: fs.readFileSync(f, 'utf8') }; } catch { loaderCache = { m: 0, html: '' }; } return loaderCache.html; }
 function serveHtml(res, rel, url) {
   const file = path.normalize(path.join(cfg.SITE, rel));
   if (!file.startsWith(cfg.SITE + path.sep)) { res.writeHead(403); return res.end('Forbidden'); }
   let html; try { const st = fs.statSync(file), hit = pageCache.get(file); html = hit && hit.m === st.mtimeMs ? hit.html : fs.readFileSync(file, 'utf8'); pageCache.set(file, { m: st.mtimeMs, html }); }
   catch { return serveFile(res, cfg.SITE, rel, 'no-cache'); }
   const tags = community.previewTags(rel === '/index.html' ? '/' : rel, url.searchParams);
-  html = html.replace(/<meta name="description"[^>]*>\s*/i, '').replace(/<head>/i, '<head>\n' + tags);
+  html = html.replace(/<meta name="description"[^>]*>\s*/i, '').replace(/<head>/i, '<head>\n' + tags + '\n<link rel="preload" as="image" href="/assets/logo.png">');
+  // the loading screen (test-site/assets/loader.html) goes first in the page, so nothing shows half-loaded
+  const ld = loaderHtml(); if (ld && !/location\.replace\(/.test(html.slice(0, 2000))) html = html.replace(/<body([^>]*)>/i, m => m + '\n' + ld);
   res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-cache' }); res.end(html);
 }
 

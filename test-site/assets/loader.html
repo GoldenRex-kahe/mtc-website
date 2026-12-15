@@ -1,0 +1,68 @@
+<!-- MTC loading screen. The server puts this right after <body> of every page (serveHtml in server/app.js), so it covers
+     the page until its fonts and pictures are ready and nothing jumps or flashes while loading. Keep it self-contained:
+     inline CSS and JS only, no other files except the logo. -->
+<style>
+html.mtc-loading{overflow:hidden}
+#mtcLoad{position:fixed;inset:0;z-index:2147483000;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 42%,#2b1b0d 0%,#150e08 48%,#080502 100%);color:#f7ebd8;transition:opacity .55s ease,visibility .55s;font-family:'Press Start 2P',monospace}
+#mtcLoad.out{opacity:0;visibility:hidden}
+#mtcLoad .ml-in{display:flex;flex-direction:column;align-items:center;gap:26px;transition:transform .55s cubic-bezier(.2,.8,.2,1),filter .55s}
+#mtcLoad.out .ml-in{transform:scale(1.08);filter:blur(6px)}
+#mtcLoad .ml-logo{position:relative;width:min(168px,40vw);aspect-ratio:1;animation:mlFloat 3.2s ease-in-out infinite}
+#mtcLoad .ml-logo img{width:100%;height:100%;object-fit:contain;image-rendering:pixelated;filter:drop-shadow(0 14px 18px #000a) drop-shadow(0 0 26px #f7931e44);opacity:0;transform:scale(.86);animation:mlIn .7s .05s cubic-bezier(.2,.9,.25,1.2) forwards}
+#mtcLoad .ml-logo::after{content:"";position:absolute;inset:0;background:linear-gradient(105deg,transparent 35%,#fff6 50%,transparent 65%);background-size:250% 100%;mix-blend-mode:overlay;-webkit-mask:url(/assets/logo.png) center/contain no-repeat;mask:url(/assets/logo.png) center/contain no-repeat;animation:mlShine 2.4s 0.6s ease-in-out infinite}
+#mtcLoad .ml-halo{position:absolute;inset:-30%;border-radius:50%;background:radial-gradient(circle,#f7931e33 0%,transparent 62%);animation:mlPulse 3.2s ease-in-out infinite;z-index:-1}
+#mtcLoad .ml-bar{display:grid;grid-template-columns:repeat(12,1fr);gap:5px;width:min(300px,70vw);padding:6px;border:3px solid #000;background:#0d0804;box-shadow:0 0 0 2px #3a2614,0 10px 24px #0008}
+#mtcLoad .ml-bar i{height:14px;background:#24180d;box-shadow:inset 0 -3px 0 #0006;transition:background .25s,box-shadow .25s}
+#mtcLoad .ml-bar i.on{background:#f7931e;box-shadow:inset 0 3px 0 #ffd08a,inset 0 -3px 0 #a85a0a,0 0 10px #f7931e88}
+#mtcLoad .ml-tip{font-size:10px;letter-spacing:1px;color:#c9b597;min-height:14px;text-align:center;opacity:.9}
+#mtcLoad .ml-tip b{color:#f7931e;font-weight:400}
+#mtcLoad .ml-dust{position:absolute;inset:0;overflow:hidden;pointer-events:none}
+#mtcLoad .ml-dust i{position:absolute;bottom:-10px;width:4px;height:4px;background:#f7931e;opacity:0;animation:mlRise linear infinite}
+@keyframes mlIn{to{opacity:1;transform:none}}
+@keyframes mlFloat{50%{transform:translateY(-8px)}}
+@keyframes mlPulse{50%{transform:scale(1.12);opacity:.7}}
+@keyframes mlShine{0%{background-position:150% 0}60%,100%{background-position:-60% 0}}
+@keyframes mlRise{0%{transform:translateY(0);opacity:0}15%{opacity:.8}100%{transform:translateY(-100vh);opacity:0}}
+@media (prefers-reduced-motion:reduce){#mtcLoad *{animation:none!important}#mtcLoad .ml-logo img{opacity:1;transform:none}}
+</style>
+<div id="mtcLoad" role="status" aria-label="Loading">
+  <div class="ml-dust" aria-hidden="true"></div>
+  <div class="ml-in">
+    <div class="ml-logo"><span class="ml-halo"></span><img src="/assets/logo.png" alt=""></div>
+    <div class="ml-bar" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="ml-tip" id="mlTip"><b>&gt;</b> Loading chunks</div>
+  </div>
+</div>
+<script>
+(function () {
+  var root = document.documentElement, box = document.getElementById('mtcLoad'); if (!box) return;
+  root.classList.add('mtc-loading');
+  var cells = box.querySelectorAll('.ml-bar i'), tip = document.getElementById('mlTip'), shown = 0, done = false, t0 = Date.now();
+  var TIPS = ['Loading chunks', 'Placing blocks', 'Lighting torches', 'Waking the villagers', 'Feeding the creepers', 'Polishing diamonds', 'Spawning creators'];
+  var dust = box.querySelector('.ml-dust');
+  if (!matchMedia('(prefers-reduced-motion:reduce)').matches) for (var k = 0; k < 14; k++) { var d = document.createElement('i'); d.style.left = (Math.random() * 100) + '%'; d.style.animationDuration = (5 + Math.random() * 6) + 's'; d.style.animationDelay = (Math.random() * 5) + 's'; if (Math.random() < .4) d.style.background = '#ffd08a'; dust.appendChild(d); }
+  var ti = 0, tipTimer = setInterval(function () { ti = (ti + 1) % TIPS.length; tip.innerHTML = '<b>&gt;</b> ' + TIPS[ti]; }, 1100);
+  // progress: the page itself, its fonts, and the pictures on it
+  var stage = { dom: false, fonts: false };
+  function progress() {
+    var imgs = document.images, n = 0, ok = 0;
+    for (var i = 0; i < imgs.length; i++) { if (imgs[i].loading === 'lazy' || box.contains(imgs[i])) continue; n++; if (imgs[i].complete) ok++; }
+    return Math.min(1, .15 + (stage.dom ? .3 : 0) + (stage.fonts ? .2 : 0) + (n ? ok / n * .35 : (stage.dom ? .35 : 0)));
+  }
+  function paint(p) { var want = Math.round(p * cells.length); while (shown < want) { cells[shown++].className = 'on'; } }
+  var tick = setInterval(function () { paint(progress()); }, 90);
+  function finish() {
+    if (done) return; done = true; paint(1); clearInterval(tick);
+    // a short moment so the full bar is seen, then fade away
+    setTimeout(function () { box.classList.add('out'); root.classList.remove('mtc-loading'); clearInterval(tipTimer); setTimeout(function () { box.remove(); }, 650); }, Date.now() - t0 < 350 ? 120 : 260);
+  }
+  document.addEventListener('DOMContentLoaded', function () { stage.dom = true; });
+  if (document.fonts && document.fonts.ready) document.fonts.ready.then(function () { stage.fonts = true; }); else stage.fonts = true;
+  window.addEventListener('load', function () { (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(finish); });
+  // never keep anyone waiting: at most 4 seconds after the page is there (slow pictures keep loading behind it), 8 in all
+  document.addEventListener('DOMContentLoaded', function () { setTimeout(finish, 4000); });
+  setTimeout(finish, 8000);
+  // coming back with the browser's Back button shows the page straight away
+  window.addEventListener('pageshow', function (e) { if (e.persisted) { var b = document.getElementById('mtcLoad'); if (b) b.remove(); root.classList.remove('mtc-loading'); } });
+})();
+</script>

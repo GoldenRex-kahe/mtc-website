@@ -272,6 +272,42 @@
     p.querySelectorAll('[data-lx]').forEach(b => b.onclick = () => { if (confirm('Remove this post?')) api('/api/lfg/' + b.dataset.lx, { method: 'DELETE' }).then(() => lfg(p)).catch(x => toast(x.message, true)); });
   }
 
+  /* ======================================================================= ALL CREATORS: verified / not verified, how active */
+  async function creatorOverview(box) {
+    const d = await api('/api/admin/creators/overview'), DAY = 864e5;
+    const ago = t => { const n = Math.floor((Date.now() - new Date(t)) / DAY); return n < 1 ? 'today' : n === 1 ? 'yesterday' : n < 60 ? n + ' days ago' : Math.floor(n / 30) + ' months ago'; };
+    const F = [['all', 'All'], ['1', 'Active · 1 month'], ['2', '2 months'], ['3', '3 months'], ['6', '6 months'], ['idle', 'Not active 3+ months']];
+    let tab = 'verified', f = 'all', q = '', mcOnly = false;
+    const lastOf = c => mcOnly ? c.lastMc : c.last;
+    const inF = c => { const l = lastOf(c), age = l ? (Date.now() - new Date(l.at)) / DAY : Infinity;
+      return f === 'all' || (f === 'idle' ? age > 90 : age <= +f * 30.5); };
+    const count = k => d.verified.filter(c => { const sv = f; f = k; const ok = inF(c); f = sv; return ok; }).length;
+    function draw() {
+      const vis = (tab === 'verified' ? d.verified.filter(inF) : d.unverified).filter(c => !q || (c.name + ' ' + c.username).toLowerCase().includes(q))
+        .sort(tab === 'verified' ? (a, b) => String((lastOf(b) || {}).at || '').localeCompare(String((lastOf(a) || {}).at || '')) : () => 0);
+      box.innerHTML = `<div class="row" style="align-items:center;gap:8px;margin-bottom:6px"><h2 style="margin:0;flex:1">ALL CREATORS</h2>
+          <input type="search" id="co_q" placeholder="Search" value="${esc(q)}" style="max-width:200px"></div>
+        <p class="soft small" style="margin:0 0 12px">Everyone with the Creator role in Discord. <b>Verified</b> = their YouTube channel is checked and on the Creators page. Activity comes from the uploads the creator leaderboard has seen${d.lastScan ? ` (last YouTube check ${esc(new Date(d.lastScan).toLocaleString())})` : ''}.</p>
+        <div class="row" style="gap:6px;margin-bottom:10px"><button class="btn sm ${tab === 'verified' ? '' : 'grey'}" data-cot="verified">✅ VERIFIED (${d.verified.length})</button><button class="btn sm ${tab === 'unverified' ? '' : 'grey'}" data-cot="unverified">⏳ NOT VERIFIED (${d.unverified.length})</button></div>
+        ${tab === 'verified' ? `<div class="row" style="gap:6px;margin-bottom:10px;align-items:center">${F.map(([k, l]) => `<button class="btn sm ${f === k ? '' : 'ghost'}" data-cof="${k}">${l} <span class="soft">${count(k)}</span></button>`).join('')}
+          <label class="row" style="gap:6px;margin-left:auto"><input type="checkbox" id="co_mc"${mcOnly ? ' checked' : ''}> Minecraft uploads only</label></div>` : ''}
+        <div class="list">${vis.length ? vis.map(c => tab === 'verified' ? (() => { const l = lastOf(c), age = l ? (Date.now() - new Date(l.at)) / DAY : Infinity;
+            const dot = age <= 30 ? '#4c9a2a' : age <= 90 ? '#c2a12b' : '#d0503c';
+            return `<div class="item"><img src="${esc(c.logo)}" alt="" style="width:40px;height:40px;border:2px solid #000" referrerpolicy="no-referrer"><div class="grow"><b>${esc(c.name)}</b> <span class="soft small">@${esc(c.username)}${c.mc ? ' · ⛏ ' + esc(c.mc) : ''}</span><br>
+              <span class="small"><i style="display:inline-block;width:9px;height:9px;background:${dot};border:2px solid #000;margin-right:6px;vertical-align:-1px"></i>${l ? `Last upload <b>${esc(ago(l.at))}</b>: <a href="https://youtu.be/${esc(l.id)}" target="_blank" rel="noopener">${esc(l.title)}</a>` : '<span class="soft">No uploads seen yet</span>'}</span>
+              ${c.month ? `<span class="soft small"> · ${c.month} upload${c.month === 1 ? '' : 's'} in 30 days</span>` : ''}</div>
+              <a class="btn grey sm" href="/creator?u=${encodeURIComponent(c.username)}" target="_blank" rel="noopener">PROFILE</a>${c.youtube ? `<a class="btn grey sm" href="${esc(c.youtube)}" target="_blank" rel="noopener">YOUTUBE</a>` : ''}</div>`; })()
+          : `<div class="item">${c.avatar ? `<img src="${esc(c.avatar)}" alt="" style="width:40px;height:40px;border:2px solid #000">` : `<b style="width:40px;height:40px;border:2px solid #000;display:grid;place-items:center;background:#2a1d12">${esc([...(c.name || '?')][0])}</b>`}
+              <div class="grow"><b>${esc(c.name)}</b> <span class="soft small">@${esc(c.username)}</span><br><span class="small ${c.pending ? '' : 'soft'}">${c.pending ? '📨 Sent their channel: waiting for you in <b>Channels to verify</b> above' : 'Has not sent a channel yet (Account page on the website, or verify by hand below)'}</span></div></div>`).join('')
+          : `<p class="soft">${tab === 'verified' ? 'No creators match this filter.' : 'Every creator is verified.'}</p>`}</div>`;
+      box.querySelectorAll('[data-cot]').forEach(b => b.onclick = () => { tab = b.dataset.cot; draw(); });
+      box.querySelectorAll('[data-cof]').forEach(b => b.onclick = () => { f = b.dataset.cof; draw(); });
+      const mc = box.querySelector('#co_mc'); if (mc) mc.onchange = () => { mcOnly = mc.checked; draw(); };
+      const qi = box.querySelector('#co_q'); qi.oninput = () => { q = qi.value.trim().toLowerCase(); const pos = qi.selectionStart; draw(); const n = box.querySelector('#co_q'); n.focus(); n.setSelectionRange(pos, pos); };
+    }
+    draw();
+  }
+
   /* ======================================================================= CREATOR LEADERBOARD (monthly, from YouTube uploads) */
   async function creatorBoardCard(box) {
     const [a, lb] = await Promise.all([api('/api/admin/creator-board'), api('/api/creator-board')]), c = a.cfg;
@@ -1344,5 +1380,5 @@
       box.querySelectorAll('.ps-cols > div').forEach(sec => { sec.hidden = !!t && !sec.querySelector('.r:not([hidden])'); }); };   // while searching, only sections with a match
   }
 
-  window.MTCX = { playerStats, gameLogs, mcServer, liveControl, answersPanel, teamsAdmin, chatBridge, inventories, worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
+  window.MTCX = { creatorOverview, playerStats, gameLogs, mcServer, liveControl, answersPanel, teamsAdmin, chatBridge, inventories, worldBackups, remindBox, seasonCard, botProfile, serverControl, promoCard, community, season, stats, notes, modSummary, whitelist, checkCell, bindCheck, templateBar, duplicate, saveTemplate };
 })();

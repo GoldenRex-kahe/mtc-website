@@ -575,6 +575,7 @@ function creatorsTab() {
         <a href="${esc(p.youtube)}" target="_blank" rel="noopener">${esc(p.youtube)}</a>${p.mc ? `<br><span class="soft small">Minecraft: ${esc(p.mc)}</span>` : ''}
         ${Object.keys(p.socials || {}).length ? `<br><span class="soft small">${Object.entries(p.socials).map(([k, u]) => `${esc(k)}: ${esc(u)}`).join(' · ')}</span>` : ''}${p.featured ? `<br><span class="soft small">Featured video: <a href="${esc(p.featured.url)}" target="_blank" rel="noopener">${esc(p.featured.url)}</a></span>` : ''}</div>
         <div class="row"><button class="btn green sm" data-ok="${p.id}">VERIFY</button><button class="btn red sm" data-no="${p.id}">REJECT</button></div></div>`).join('')}</div>` : '<p class="soft">Nothing waiting.</p>'}</div>
+    <div class="card" id="crAll"><h2>ALL CREATORS</h2><p class="soft">Loading...</p></div>
     <div class="grid2">
       <div class="card accent"><h2>VERIFY BY HAND</h2><p class="soft small">For creators who sent their channel link in Discord.</p>
         <form id="vf">
@@ -595,6 +596,7 @@ function creatorsTab() {
         <p class="soft small" style="margin:0 0 12px">Creators who have a channel set up but are not on the Creators page, and why. Hidden ones can be shown again with one click.</p>
         <div id="hid" class="list"><p class="soft">Loading...</p></div></div>
     </div>`;
+  MTCX.creatorOverview($('#crAll'));
   document.querySelectorAll('[data-ok]').forEach(b => b.onclick = () => { b.disabled = true; act(() => api('/api/admin/profiles/' + b.dataset.ok + '/approve', {method: 'POST'}), r => 'Verified: ' + r.channel); });
   document.querySelectorAll('[data-no]').forEach(b => b.onclick = () => { const reason = prompt('Reason (the creator sees this):', ''); if (reason !== null) act(() => api('/api/admin/profiles/' + b.dataset.no + '/reject', {method: 'POST', body: {reason}}), 'Rejected.'); });
   /* creator picker */
