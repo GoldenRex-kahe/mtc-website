@@ -1,0 +1,241 @@
+# MTC Website: full guide (read this first)
+
+The handoff document for **MC Thamizh Creators (MTC)**: the website, its Discord bot and its Minecraft plugin. Anyone
+(a person, Claude, ChatGPT or any other assistant) taking over the work should read this file first; it explains what
+exists, how it looks, where everything lives and the rules for changing it.
+
+> **Keep this file up to date.** Every change to the site, the bot or the plugin updates the matching section here and
+> adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
+> wins; fix this file.
+
+Last updated: 2026-12-15 (plugin 1.7.5)
+
+---
+
+## 1. What it is
+
+- **Live site:** https://mtc.kovaihost.cloud (Discord login, public pages, admin area at `/admin`).
+- **Who it is for:** a Discord community of Tamil Minecraft YouTubers. Monthly Minecraft events, a creators directory,
+  a showcase, leaderboards, polls and a staff dashboard that also runs the event's Minecraft server.
+- **Three parts in one repository:**
+  1. **Website + API** — Node.js, no npm dependencies (`server/`), pages in `test-site/`.
+  2. **Discord bot** — inside the same Node process (`server/discord.js`, `server/gateway.js`): slash commands,
+     announcements, DMs, chat bridge, alerts.
+  3. **Minecraft plugin** — `plugin/` (Java, Paper/Spigot 1.18+), "MTCServerControl". It talks to the website.
+- **Repository:** GitHub `GoldenRex-kahe/mtc-website` (private), branch `main`.
+
+## 2. Deploying and running
+
+- **Hosting:** Pterodactyl panel (Kovaihost), Node 25 egg. On every start the panel runs `git pull` (AUTO_UPDATE) and then
+  `node server.js`. So: **commit and push to `main`, then restart the server in the panel**, then Ctrl+F5 in the browser.
+- **Never edit code files in the panel's File Manager.** A changed tracked file makes `git pull` stop with "Your local
+  changes would be overwritten", and the site silently keeps running the old code. Fix: delete the changed file in the
+  File Manager and restart (Git restores it). Only `data/` and `.env` are meant to be edited on the server.
+- **Plugin updates:** the plugin downloads a newer `MTCServerControl.jar` from the website by itself (since 1.6.0) into
+  Bukkit's `plugins/update` folder; it is used after the next Minecraft restart. Build it with `plugin\build.bat`
+  (on Windows: `cmd //c "plugin\build.bat"`), commit the jar, push, restart the website.
+- **Run locally:** `node server.js` (or `start.bat`). Needs a `.env` (see §9). `MTC_NO_BOT=1` skips Discord,
+  `MTC_NO_LIVE=1` skips the YouTube/live background checks. See `PTERODACTYL.md` for the panel setup.
+
+## 3. Files and folders
+
+```
+server.js                 entry point (requires server/app.js)
+server/
+  app.js                  HTTP server, routing, pages, auth, events, registrations, creators, YouTube reading,
+                          Minecraft detection (mcVerdict), clean URLs, loading screen injection, Discord commands
+  env.js                  reads .env into cfg
+  db.js                   JSON store (data/db.json) with save(), ids, backups
+  discord.js / gateway.js Discord REST helpers / gateway (bot online, slash commands, buttons)
+  community.js            polls, ideas, team finder, season leaderboard + badges, live-creator detection,
+                          link previews (previewFor), stats dashboard
+  creators.js             CREATOR LEADERBOARD: monthly season from YouTube uploads, Hall of Fame, ALL CREATORS overview
+  teams.js                event teams (captain, vice, invite codes, requests, approval, edit deadline)
+  plugin.js               website side of the Minecraft plugin (state, staff list, whitelist, tab list text, backups)
+  live.js                 live server control: players, stats, game log, moderation, combat settings, admin players
+  bridge.js               Discord <-> Minecraft chat bridge, death log, inventory snapshots
+  theme.js                seasonal look (snow, Diwali lights...)
+  botprofile.js           the bot's avatar / banner
+  audit.js                activity log
+  statuscard.js, mcping.js server status card / Minecraft ping
+  youtube.js              creator channel extras (creators-extra.json)
+  fonts/                  PressStart2P.ttf (for server-drawn images)
+test-site/                everything the browser gets (served from here)
+  index.html              home (hero, events timeline, team 3D skins, creators of the month, creators grid, showcase, about, partners)
+  event.html              one event (?slug=)          leaderboard.html  EVENTS / CREATORS tabs, podiums with 3D skins
+  creator.html            creator profile (?u=)       community.html    polls, ideas, team finder
+  apply.html              apply to join MTC           account.html      the member's own account
+  admin.html              staff dashboard             about.html        redirects to /#about
+  scene.js                3D scenes on the home page
+  assets/
+    app.css nav.css       design system (see §5)       app.js   shared helpers (window.MTC: api, esc, head3d, skinUrl...)
+    nav.js                top menu + footer            px.js    swaps emoji for pixel (Lucide-style) icons
+    admin-extra.js        most admin panels (window.MTCX)  messages.js, forms.js, dtpick.js, md.js, archive.js
+    promo.js              announcement popup           seasonal.js  snow / lights overlays
+    loader.html           the loading screen (injected by the server into every page)
+    badgeart.js           pixel badge renderer (browser + server) badges/  automatic badge SVGs
+    logo.png favicon-*    brand                        fonts/   Noto Sans Tamil (woff2)
+    bg/ scenes/ skins/ emotes/ partners/ icons/   pictures, 3D scene data, Minecraft skins, emote animations, partner logos, social icons
+  logos/                  creator channel logos
+plugin/                   Minecraft plugin source (src/cloud/kovaihost/mtc/*.java), resources/plugin.yml + config.yml, build.bat, MTCServerControl.jar
+data/                     (not in Git) db.json, creatorboard.json, creators.json, uploads/, backups/, archive/, caches, logs
+creators-extra.json       verified creator channels (logo, channel link, Minecraft name)
+BLUEPRINT.md              the original plan from Nov 2026 (history only; this guide replaces it)
+PTERODACTYL.md            panel setup notes
+```
+
+## 4. Pages and URLs
+
+- **Clean addresses:** every page works without `.html`: `/leaderboard?tab=creators`, `/event?slug=chunk-bound`,
+  `/creator?u=name`, `/community`, `/apply`, `/account`, `/admin`. Old `…/x.html` links get a 301 to the clean one
+  (app.js, top of the request handler; `PAGES()` lists the pages from `test-site/*.html`). Always write clean links.
+- **Link previews** (Discord, WhatsApp…): `previewFor()` in community.js builds title, text and picture per page
+  (events with countdown/spots/prize, creators, both leaderboards with their top 3, community, apply, about, account).
+  The creator leaderboard preview reads a cached board (`creatorBoard.latest()`).
+- **Admin-only mode** (`settings.maintenance`): visitors see a "back soon" page; preview bots still get the tags.
+
+### Admin dashboard (`/admin`)
+Groups and tabs: **PEOPLE** Applications, Creators (channels to verify, ALL CREATORS: verified / not verified + activity
+filters, verify by hand, on the site, hidden), Members · **EVENTS** Events, Registrations, Showcase, Season & badges
+(points, seasons, creator leaderboard settings + progress bar, bonus points, badges) · **DISCORD & SERVER** Messages,
+MC Server (Overview, Event, Moderation, Server & whitelist, Discord chat, Inventories, World backups, Players, Logs,
+Console & restarts), Bot profile · **WEBSITE** Community, Popup & theme · **SYSTEM** Stats, Activity, Backups.
+
+## 5. Look and feel (design system)
+
+- **Style:** dark Minecraft pixel look. Chunky 3px black borders, square corners, flat blocky buttons, pixel icons,
+  inset/raised "block" shadows. No rounded corners, no soft gradients on buttons.
+- **Colours** (`:root` in `assets/app.css`):
+
+| Variable | Value | Use |
+|---|---|---|
+| `--canvas` | `#150E08` | page background |
+| `--surface` / `--surface2` / `--stone` | `#21160D` / `#2a1d12` / `#2E2118` | cards, inputs, panels |
+| `--line` | `#3a2a1c` | dividers |
+| `--ink` | `#F7EBD8` | main text |
+| `--soft` | `#B3A18B` | secondary text |
+| `--accent` | `#F7931E` (MTC orange) | buttons, highlights, points |
+| `--accent-ink` | `#1A0F05` | text on orange |
+| `--good` / `--bad` / `--warn` / `--info` | `#4c9a2a` / `#a63a2b` / `#c7922b` / `#3a78b8` | states |
+| podium gold / silver / bronze | `#e0b528` / `#c9cdd2` / `#c07a3d` | 1st / 2nd / 3rd |
+| Discord embeds | `0xF7931E` | bot cards |
+
+- **Fonts:** `--display` = **Press Start 2P** (headings, buttons, numbers; Google Fonts), `--text` = **Archivo** 400/600/800
+  (body; Google Fonts). Tamil text falls back to **Noto Sans Tamil** (`assets/fonts`, as "MTC Tamil" / "MTC Tamil Display").
+  Headings are UPPERCASE in the pixel font.
+- **Icons:** write emoji in the HTML/JS; `px.js` swaps them for pixel icons. An emoji with no mapping becomes a star, so
+  add new ones to px.js (e.g. 👎 down, 🔀 spin, 🔓 key, 🚶 person, 🕑 clock, 📊 vote, 📌 note, 🛡 shield, 🌙 sleep, 📍 flag,
+  🧊 gem, 🔇 ban, 🚩 flag, ⚡ zap, 🗡 sword…). Medal emoji all look alike after the swap: use coloured place numbers.
+- **Minecraft skins:** `MTC.head3d(skin, size)` for 3D heads; full 3D bodies use **skinview3d 3.0.1** (CDN) on the home
+  page (team, peeking characters, creators-of-the-month podium) and on the leaderboard podiums (#1 cheers under a crown,
+  #2/#3 turned to the middle, idle breathing). Skins come from `/api/skin/<name>` (Java), `/api/skin-be/` (Bedrock),
+  `/api/skin-off/` (offline); missing = Steve. Heads: `/api/head/`.
+- **Loading screen:** `assets/loader.html`, added by the server right after `<body>` of every page: glowing floating
+  logo with a shine, 12-block bar filling as fonts and pictures load, rising embers, rotating tips ("Loading chunks",
+  "Placing blocks"…), fades out with a zoom/blur. Gone at most 4 s after the page is there (8 s in all), skipped on Back,
+  calm with reduced motion. Keep it self-contained (inline CSS/JS).
+- **Seasonal:** snow, Diwali lights etc. from Admin → Popup & theme (`theme.js`, `seasonal.js`); not on admin pages.
+- **Responsive:** everything must work at 375 px wide (phones); check mobile after UI changes.
+
+## 6. Writing style (all text on the site, in Discord and in the plugin)
+
+- Plain, short, everyday English for Tamil teenagers; no jargon, no technical words in visitor-facing text.
+- Say what something does, not how it works. Buttons in CAPS in the pixel font ("CHECK YOUTUBE NOW", "SAVE").
+- Don't mention subscriber counts on the creator leaderboard ("counted from Minecraft uploads").
+- Minecraft chat/tab text uses § colour codes: gold `§6` brand, yellow `§e` event, grey `§7` info, red `§c` ADMIN,
+  aqua `§b` STAFF.
+
+## 7. Features (what exists)
+
+- **Events:** statuses soon/open/live/completed/unsuccessful/cancelled, registration forms (custom questions;
+  renaming a choice moves its saved answers), slots, prize, banner, rules, teams (solo / teams / both; captain picks
+  vice; invite codes; join requests; optional admin approval; edit deadline; "[No Team]" tag), check-in, results,
+  feedback, Discord announcements and reminders, auto-whitelist (Java + Bedrock), Google Sheets export.
+- **Event leaderboard + seasons** (community.js): points for played / 1st / 2nd / 3rd / placed, bonus points, seasons,
+  automatic badges (first event, regular, veteran, podium, winner, triple crown, season champion, reliable, verified
+  creator, Creator of the month, showcase, idea maker) and custom pixel badges made in the badge maker.
+- **Creator leaderboard** (creators.js): one season per calendar month (IST). Every verified creator's channel is read
+  every hour (feed + channel pages); each upload is then checked on its own page for its **game** and **real date**
+  (stream start time for lives). Only checked, dated, Minecraft uploads count. Points (admin can change): video 10,
+  live 8, short 3, MTC showcase upload 15 (max 5/month); max 3 uploads counted per day. On the 1st: top 3 saved to the
+  Hall of Fame, announced in Discord, winner gets the **Creator of the month** badge (moves to the next winner).
+  Progress bar in Admin → Season & badges. Home page shows the top 3 on a 3D-skin podium.
+- **Minecraft detection** (`mcVerdict` in app.js): 1) YouTube's game card under the video, 2) the title with the
+  channel's own name removed, Minecraft-only words (SMP, bedwars, nether…; not "craft", "mods", "hardcore"), a long
+  list of other games, 3) the video's tags. Never the description. Used for live detection and the creator board.
+- **Live creators:** creators streaming Minecraft show on the home page (community.js `checkLive`).
+- **Creators directory and profiles:** verified channels with logo, latest Minecraft videos/streams/shorts (exact dates
+  for the latest 15 from the feed), badges, 3D skin.
+- **Community:** polls (also voted in Discord), event ideas, team finder.
+- **Moderation and server control** (with the plugin): warn/mute/kick/ban, IP ban, website block, DMs, history, rules,
+  live players, console, restarts, game log (like CoreProtect; to Discord for good, last 3000 on the site), PvP/mob log,
+  combat tag + anti-logout, every Minecraft statistic per player (admins only, searchable), death inventories in detail
+  with GIVE BACK, Discord chat bridge, death log channel, Drive whole-server backups with one-click restore.
+- **Tab list (plugin):** framed header (MTC EVENTS, event, Day X of Y, OPEN until / CLOSED), footer (online, staff,
+  ping, team or role, website), ADMIN / STAFF tags in tab and chat (per person: Auto / ADMIN / STAFF / No tag).
+- **Alerts:** failures and successes to admins in Discord; staff list from Discord roles + extra names + LuckPerms groups.
+
+## 8. Data
+
+- **`data/db.json`** (JSON store, `D()` in code): `events registrations media profiles announcements users applications
+  settings messages scheduled polls suggestions badgeAwards feedback modNotes`. `settings` holds alerts, maintenance,
+  season, promo, plugin (key, staffExtra, staffGroups, staffTags), creatorBoard, creatorWins, creatorChamp, theme…
+- **`data/creatorboard.json`:** creator leaderboard uploads (`items[videoId] = {c, type, at, title, mc, chk, dated, game}`),
+  saved seasons (Hall of Fame), lastMonth.
+- Other: `creators.json` (Discord creator members cache), `uploads/`, `backups/` (daily), `archive/`, caches, `activity.log`.
+- Save with `store.save()` after changing `D()`.
+
+## 9. Settings and secrets (`.env`, never commit)
+
+`PORT HOST PUBLIC_URL SESSION_SECRET ADMIN_PASSWORD DISCORD_TOKEN DISCORD_CLIENT_ID DISCORD_CLIENT_SECRET DISCORD_GUILD_ID
+DISCORD_CREATOR_ROLE_ID DISCORD_ANNOUNCE_CHANNEL_ID DISCORD_INVITE_URL DISCORD_INVITE_CHANNEL_ID ADMIN_DISCORD_IDS
+ADMIN_ROLE_IDS REQUIRE_CREATOR_ROLE DATA_DIR BACKUP_KEEP ARCHIVE_UPLOADS`.
+Never print or commit the bot token, `ADMIN_PASSWORD`, the session secret or Google client secrets (`client_secret*.json`
+is git-ignored). Never post test messages to the real Discord.
+
+## 10. Code conventions
+
+- Routes: `on(method, path, async (req, res, params, url) => …)`; `needAdmin(req)` / `needUser(req)`; `readBody(req)`;
+  return an object for JSON; `err(status, message)` for errors (message is shown to the user). Writes need the
+  `X-MTC: 1` header (the site's `api()` adds it).
+- Modules are installed with a context object: `require('./x')({ on, D, store, cfg, … })`, return `NO_LOG` lists etc.
+- Files use **CRLF** line endings on Windows; Git stores LF (`.gitattributes`). When editing with scripts, keep endings.
+- No npm packages. Browser code is plain JS (no build step).
+- Plugin ↔ website: GET `/api/plugin/state` every 15 s, POST `/api/plugin/live` every 2 s, POST `/api/plugin/events`,
+  `/api/plugin/report`, Bearer key from `settings.plugin.key`.
+
+## 11. How to test a change (no risk to the live site)
+
+1. Copy `server/ test-site/ package.json creators-extra.json` and `data/db.json` into a temp folder.
+2. `.env` there: `PORT=4501`, a test `ADMIN_PASSWORD`, test `SESSION_SECRET`, `PUBLIC_URL=http://localhost:4501`.
+3. In the copy's db: maintenance off, `settings.staffLogin = { mode: 'open', key: 24 chars }` so the password login works.
+4. `MTC_NO_BOT=1 MTC_NO_LIVE=1 node server/app.js`, log in with POST `/auth/admin`, check pages in a browser
+   (desktop and 375 px), then stop the server and delete the copy.
+5. `node --check` every changed JS file; build the plugin if Java changed.
+
+## 12. Rules for whoever works on this next
+
+1. **Update this guide** in the same commit as every change (section + change log line).
+2. Look at `git diff --stat` before committing; files have rolled back silently before.
+3. Commit to `main` with a clear message and push; tell the owner to restart the panel (and Minecraft for plugin changes).
+4. Test on a copy first (§11). Never test against the real Discord channels.
+5. Keep the pixel look, the plain writing style and mobile support.
+
+---
+
+## Change log (newest first)
+
+- **2026-12-15** — Premium loading screen on every page (`assets/loader.html`). Admin → Creators: ALL CREATORS card
+  (verified / not verified, activity filters 1/2/3/6 months, inactive 3+ months, Minecraft-only switch). This guide,
+  `AGENTS.md` and `CLAUDE.md` added.
+- **2026-12-14** — Creator board: only uploads with a checked real date and game count; check reads 4 upload pages at a
+  time; progress bar. Real upload dates from each video's page (stream start for lives); creator profiles show exact
+  dates for the latest uploads. "Not subscribers" wording removed. Clean URLs without `.html` (+301 redirects) and
+  better link previews for every page. Leaderboard podiums with 3D skins.
+- **2026-12-13** — Home page Creators of the month podium. Hall of Fame with gold/silver/bronze numbers. Renamed form
+  choices keep their answers (choices up to 150 chars). Accurate Minecraft detection (game card, title without channel
+  name, tags). Creator of the month badge moves to the newest winner. Staff tag per person (plugin 1.7.5).
+  Creator leaderboard (monthly season). Tab list redesign with ADMIN / STAFF tags (plugin 1.7.4).
+- **Earlier (plugin 1.6–1.7.3)** — detailed death inventories, admin-only full player statistics, combat log and
+  anti-logout, game log, statistics and points, live server control and moderation, Discord chat bridge, Drive backups,
+  teams, auto-whitelist, form answer summaries, alerts.
