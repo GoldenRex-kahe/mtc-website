@@ -1757,6 +1757,14 @@ on('POST', '/api/admin/creators/show', async req => {
   x.verified = true; x.blocked = false; x.verifiedAt = x.verifiedAt || new Date().toISOString().slice(0, 10); x.editedAt = store.now(); yt.writeExtras(ex);
   return { ok: true, name: x.channelName || key };
 });
+// re-read every verified channel's name and logo from YouTube now (also runs by itself every 12 hours)
+on('POST', '/api/admin/creators/refresh', async req => {
+  needAdmin(req); const b = await readBody(req).catch(() => ({}));
+  if (yt.refreshStatus().running) return { ok: true, busy: true };
+  yt.refreshCreators(b && b.key ? { only: str(b.key, 40) } : {}).catch(e => console.error('creator refresh', e));
+  return { ok: true, started: true };
+});
+on('GET', '/api/admin/creators/refresh', async req => { needAdmin(req); return yt.refreshStatus(); });
 on('POST', '/api/admin/announce', async req => {
   needAdmin(req); const b = await readBody(req);
   const a = { id: store.id(), title: str(b.title, 120), body: str(b.body, 2000), createdAt: store.now(), postedToDiscord: false };

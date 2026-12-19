@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-15 (plugin 1.7.5)
+Last updated: 2026-12-19 (plugin 1.7.5)
 
 ---
 
@@ -165,7 +165,10 @@ Console & restarts), Bot profile · **WEBSITE** Community, Popup & theme · **SY
   list of other games, 3) the video's tags. Never the description. Used for live detection and the creator board.
 - **Live creators:** creators streaming Minecraft show on the home page (community.js `checkLive`).
 - **Creators directory and profiles:** verified channels with logo, latest Minecraft videos/streams/shorts (exact dates
-  for the latest 15 from the feed), badges, 3D skin.
+  for the latest 15 from the feed), badges, 3D skin. **Channel name and logo follow YouTube** (`refreshCreators` in
+  youtube.js): checked 3 min after start and every 12 h, or now with Admin → Creators → ON THE SITE → ⟳ SYNC FROM
+  YOUTUBE. A changed logo is saved as `logos/<key>.v<hash>.jpg` (git-ignored; never overwrite the old tracked logos,
+  that breaks the panel's `git pull`). `logoSrc` in creators-extra.json remembers the YouTube picture URL.
 - **Community:** polls (also voted in Discord), event ideas, team finder.
 - **Moderation and server control** (with the plugin): warn/mute/kick/ban, IP ban, website block, DMs, history, rules,
   live players, console, restarts, game log (like CoreProtect; to Discord for good, last 3000 on the site), PvP/mob log,
@@ -224,6 +227,9 @@ is git-ignored). Never post test messages to the real Discord.
 ---
 
 ## Change log (newest first)
+
+- **2026-12-19** — Creator channel names and logos now refresh from YouTube by themselves (every 12 h) and with a new
+  SYNC FROM YOUTUBE button; before, they were saved once at verification and never updated (e.g. BUILDERBASE's new logo).
 
 - **2026-12-15** — Premium loading screen on every page (`assets/loader.html`). Admin → Creators: ALL CREATORS card
   (verified / not verified, activity filters 1/2/3/6 months, inactive 3+ months, Minecraft-only switch). This guide,

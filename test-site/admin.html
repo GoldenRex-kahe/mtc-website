@@ -590,7 +590,8 @@ function creatorsTab() {
           <div style="margin-top:16px"><button class="btn" type="submit" id="v_go" disabled>VERIFY AND SHOW ON SITE</button></div>
         </form></div>
       <div class="card"><div class="row" style="margin-bottom:12px"><h2 style="margin:0;margin-right:auto">ON THE SITE <span class="soft small" id="ver_n"></span></h2>
-        <label for="ver_q" class="sr">Search creators on the site</label><input type="search" id="ver_q" placeholder="Search" style="max-width:180px"></div>
+        <label for="ver_q" class="sr">Search creators on the site</label><input type="search" id="ver_q" placeholder="Search" style="max-width:180px">
+        <button type="button" class="btn grey sm" id="ver_sync" title="Read every channel's name and logo from YouTube again (also happens by itself every 12 hours)">⟳ SYNC FROM YOUTUBE</button></div>
         <div id="ver" class="list"><p class="soft">Loading...</p></div></div>
       <div class="card"><h2 style="margin:0 0 6px">HIDDEN OR MISSING <span class="soft small" id="hid_n"></span></h2>
         <p class="soft small" style="margin:0 0 12px">Creators who have a channel set up but are not on the Creators page, and why. Hidden ones can be shown again with one click.</p>
@@ -653,6 +654,19 @@ function creatorsTab() {
       act(() => api('/api/admin/creators/relink', {method: 'POST', body: {key: b.dataset.link, username: n.trim()}}), r => `${r.name} is linked to @${r.username}.`); });
     document.querySelectorAll('[data-show]').forEach(b => b.onclick = () => act(() => api('/api/admin/creators/show', {method: 'POST', body: {key: b.dataset.show}}), r => r.name + ' is back on the Creators page.'));
   }).catch(x => { $('#hid').innerHTML = `<p class="msg err">${esc(x.message)}</p>`; });
+  $('#ver_sync').onclick = async () => {
+    const b = $('#ver_sync'); b.disabled = true; b.textContent = 'SYNCING...';
+    try {
+      await api('/api/admin/creators/refresh', {method: 'POST', body: {}});
+      let s; do { await new Promise(r => setTimeout(r, 3000)); s = await api('/api/admin/creators/refresh'); } while (s.running);
+      const l = s.last || {}, bits = [`Checked ${l.checked || 0}`];
+      if ((l.renamed || []).length) bits.push('renamed: ' + l.renamed.join(', '));
+      if ((l.newLogo || []).length) bits.push('new logo: ' + l.newLogo.join(', '));
+      if ((l.failed || []).length) bits.push((l.failed.length) + ' failed (' + l.failed[0] + ')');
+      toast(bits.join(' · '), !!(l.failed || []).length);
+    } catch (x) { toast(x.message, true); }
+    b.disabled = false; b.textContent = '⟳ SYNC FROM YOUTUBE';
+  };
   api('/api/creators').then(d => {
     const drawVer = () => { const q = ($('#ver_q').value || '').trim().toLowerCase();
       const list = d.creators.filter(c => !q || c.name.toLowerCase().includes(q) || c.username.toLowerCase().includes(q));

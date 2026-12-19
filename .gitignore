@@ -3,6 +3,7 @@ data/
 node_modules/
 # written by the site while it runs
 creators-extra.json
+test-site/logos/*.v*.jpg
 # plugin build leftovers
 plugin/build/
 *.log

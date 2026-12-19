@@ -57,6 +57,49 @@ function unverifyCreator(key) {
   extras[key].verified = false; writeExtras(extras); return true;
 }
 
+// Keep verified creators in step with YouTube: a renamed channel or a new logo shows on the site within a day.
+// A changed logo is saved under a NEW name (<key>.v<hash>.jpg, git-ignored): some old logos are tracked in Git, and
+// overwriting a tracked file would make the panel's `git pull` fail.
+const crypto = require('crypto');
+let refreshing = false, lastRefresh = null;
+async function refreshCreators({ only } = {}) {
+  if (refreshing) return { busy: true }; refreshing = true;
+  const out = { checked: 0, renamed: [], newLogo: [], failed: [] };
+  try {
+    for (const key of Object.keys(readExtras())) {
+      const x = readExtras()[key];
+      if (key[0] === '_' || !x || !x.verified || !x.socials || !x.socials.youtube) continue;
+      if (only && key !== only) continue;
+      out.checked++;
+      try {
+        const info = await channelInfo(x.socials.youtube);
+        const patch = {};
+        if (info.name && info.name !== x.channelName) { patch.channelName = info.name; out.renamed.push(`${x.channelName} -> ${info.name}`); }
+        if (info.url && info.url !== x.socials.youtube) patch.socials = { ...x.socials, youtube: info.url };
+        if (info.image && info.image !== x.logoSrc) {
+          const img = await fetch(info.image, { headers: HEAD });
+          if (img.ok && /^image\//.test(img.headers.get('content-type') || '')) {
+            const buf = Buffer.from(await img.arrayBuffer()), h = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 8);
+            const file = String(key).replace(/[^a-z0-9_-]/gi, '_') + '.v' + h + '.jpg', dir = path.join(cfg.SITE, 'logos');
+            patch.logoSrc = info.image;
+            if ('/logos/' + file !== x.logo) {
+              fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(path.join(dir, file), buf);
+              const old = x.logo && /\.v[0-9a-f]{8}\.jpg$/.test(x.logo) ? path.join(dir, path.basename(x.logo)) : null;   // only our own versioned files
+              if (old) try { fs.unlinkSync(old); } catch {}
+              patch.logo = '/logos/' + file; if (x.logoSrc) out.newLogo.push(info.name || key);
+            }
+          }
+        }
+        if (Object.keys(patch).length) { const ex = readExtras(); if (ex[key]) { Object.assign(ex[key], patch); writeExtras(ex); } }
+      } catch (e) { out.failed.push(`${x.channelName || key}: ${e.message}`); }
+      await new Promise(r => setTimeout(r, 2000));   // be gentle with YouTube
+    }
+  } finally { refreshing = false; lastRefresh = { at: new Date().toISOString(), ...out }; }
+  return out;
+}
+const refreshStatus = () => ({ running: refreshing, last: lastRefresh });
+if (!process.env.MTC_NO_LIVE) { setTimeout(() => refreshCreators().catch(() => {}), 3 * 60e3).unref(); setInterval(() => refreshCreators().catch(() => {}), 12 * 3600e3).unref(); }
+
 // youtube.com/watch?v=ID, youtu.be/ID, youtube.com/shorts/ID, youtube.com/live/ID -> ID
 function videoId(raw) {
   let u; try { u = new URL(raw); } catch { return null; }
@@ -67,4 +110,4 @@ function videoId(raw) {
   return v && /^[\w-]{11}$/.test(v) ? v : null;
 }
 
-module.exports = { channelInfo, saveLogo, verifyCreator, unverifyCreator, readExtras, writeExtras, videoId };
+module.exports = { channelInfo, saveLogo, verifyCreator, unverifyCreator, readExtras, writeExtras, videoId, refreshCreators, refreshStatus };
