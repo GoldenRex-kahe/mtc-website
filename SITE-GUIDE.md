@@ -229,6 +229,9 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-20** — Java skins: saved copy kept 1 h (was 6 h), browsers 10 min, and cleared when a member saves their
+  Minecraft name (account page or creator edit), so a changed skin shows at once (`forgetSkin` in app.js).
+
 - **2026-12-20** — Plugin 1.7.6: restore no longer fails with "not a world (no level.dat)" on newer Paper, where
   dimensions live in `world/dimensions/minecraft/...`; old backups restore, new ones list the real `world` folder.
 

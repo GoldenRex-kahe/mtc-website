@@ -842,15 +842,21 @@ on('GET', '/api/skin/:name', async (req, res, p) => {
   if (!/^\w{3,16}$/.test(name)) throw err(400, 'Bad Minecraft name');
   const file = path.join(SKIN_CACHE, name.toLowerCase() + '.png');
   let buf = null;
-  try { if (Date.now() - fs.statSync(file).mtimeMs < 6 * 3600e3) buf = fs.readFileSync(file); } catch {}
+  try { if (Date.now() - fs.statSync(file).mtimeMs < 3600e3) buf = fs.readFileSync(file); } catch {}   // 1 h, and cleared when the member saves
   if (!buf) {
     buf = await mojangSkin(name).catch(() => null);
     if (!buf) { const r = await fetch('https://mc-heads.net/skin/' + name).catch(() => null); if (r && r.ok) buf = Buffer.from(await r.arrayBuffer()); }
     if (buf) fs.writeFileSync(file, buf);
     else { try { buf = fs.readFileSync(file); } catch { throw err(404, 'No skin found for ' + name); } }
   }
-  res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=3600' }); res.end(buf);
+  res.writeHead(200, { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=600' }); res.end(buf);
 });
+// a member changed their skin: forget the saved copies so the new one is read from Mojang now
+function forgetSkin(name) {
+  if (!name) return; const n = String(name).toLowerCase();
+  try { fs.unlinkSync(path.join(SKIN_CACHE, n + '.png')); } catch {}
+  headCache.delete(n); headCache.delete('be:' + n);
+}
 // Bedrock skin: gamertag -> XUID -> skin texture (GeyserMC uploads Bedrock skins as normal Java-style skins); Steve if unknown
 // offline (cracked) players: Minecraft's default Steve or Alex, picked from the name like the game does, unless they upload a skin
 const DEFAULT_SKINS = {};
@@ -1406,7 +1412,7 @@ on('PUT', '/api/me/setup', async req => {
   const mc = cleanMc(b.mc, edition); if (!mc) throw err(400, edition === 'bedrock' ? 'Add your Bedrock gamertag.' : 'Add your Minecraft username.');
   const { name: real, found } = await checkMc(mc, edition);
   const rec = D().users[u.uid] = { ...(D().users[u.uid] || {}), id: u.uid, username: u.un, name: u.name };
-  rec.mc = real; rec.mcEdition = edition; syncProfileMc(u.uid, u.un, real, edition);
+  rec.mc = real; rec.mcEdition = edition; syncProfileMc(u.uid, u.un, real, edition); forgetSkin(real);
   if (b.skin && String(b.skin).startsWith('data:')) rec.skin = saveSkin(b.skin, 'user-' + u.uid);
   else if (b.clearSkin) delete rec.skin;
   let sent = false;
@@ -1574,7 +1580,7 @@ on('PUT', '/api/admin/members/:id/profile', async (req, res, p) => {
   if (youtube && (recheck || youtube !== (prev.socials && prev.socials.youtube) || !prev.logo)) channel = (await yt.verifyCreator(key, youtube, { mc, socials })).name;
   const ex = yt.readExtras(), x = ex[key] || {};
   x.socials = { ...socials, ...(youtube ? { youtube: (x.socials && x.socials.youtube) || youtube } : {}) };
-  if (mc) { x.mc = mc; x.mcEdition = mcEdition; } else { delete x.mc; delete x.mcEdition; }
+  if (mc) { x.mc = mc; x.mcEdition = mcEdition; forgetSkin(mc); } else { delete x.mc; delete x.mcEdition; }
   if (featured) x.featured = featured; else delete x.featured;
   if (b.skin && String(b.skin).startsWith('data:')) x.skin = saveSkin(b.skin, key); else if (b.skin === '') delete x.skin;
   if (show && x.socials.youtube) {
