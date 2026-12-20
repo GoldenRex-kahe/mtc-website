@@ -253,12 +253,22 @@ final class DriveBackup {
         }, 40L);
     }
 
+    /** a world's real folder: the one with level.dat (newer Paper reports world/dimensions/minecraft/<name>) */
+    static Path worldDir(World w, Path root) {
+        Path wp = w.getWorldFolder().toPath().toAbsolutePath().normalize();
+        for (Path up = wp; up != null && up.startsWith(root) && !up.equals(root); up = up.getParent())
+            if (Files.exists(up.resolve("level.dat"))) return up;
+        return wp;
+    }
+
     private void zipWorlds(List<World> worlds, File out) throws IOException {
         Path root = Bukkit.getWorldContainer().toPath().toAbsolutePath().normalize();
         try (ZipOutputStream z = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(out), 1 << 16))) {
             z.setLevel(Deflater.BEST_SPEED);
+            Set<Path> done = new HashSet<>();
             for (World w : worlds) {
-                Path dir = w.getWorldFolder().toPath().toAbsolutePath().normalize();
+                Path dir = worldDir(w, root);
+                if (!done.add(dir)) continue;   // nether/end inside "world" on newer Paper: zip the folder once
                 Files.walkFileTree(dir, new SimpleFileVisitor<Path>() {
                     @Override public FileVisitResult visitFile(Path f, BasicFileAttributes a) throws IOException {
                         String n = f.getFileName().toString();
@@ -285,7 +295,7 @@ final class DriveBackup {
     /** the whole server folder: worlds, plugins and their data, configs. Paper's download caches and logs are left out. */
     private void zipServer(List<World> worlds, File out, long at) throws IOException {
         Path root = serverRoot(); List<String> wl = new ArrayList<>();
-        for (World w : worlds) { Path wp = w.getWorldFolder().toPath().toAbsolutePath().normalize(); if (wp.startsWith(root) && !wp.equals(root)) wl.add(root.relativize(wp).toString().replace('\\', '/')); }
+        for (World w : worlds) { Path wp = worldDir(w, root); if (wp.startsWith(root) && !wp.equals(root)) { String rel = root.relativize(wp).toString().replace('\\', '/'); if (!wl.contains(rel)) wl.add(rel); } }
         zipTree(root, wl, out, cfg().getStringList("exclude"), plugin.getDataFolder().getName(), at, Bukkit.getBukkitVersion());
     }
     static void zipTree(Path root, List<String> worlds, File out, List<String> extra, String ownName, long at, String mc) throws IOException {
@@ -481,6 +491,16 @@ final class DriveBackup {
                 if (!k.server) { if (!n.contains("/")) throw new IOException("the backup has a strange file in it: " + n); tops.add(n.substring(0, n.indexOf('/'))); }
             }
             if (!k.server) k.worlds.addAll(tops);
+            // newer Paper keeps each dimension in world/dimensions/minecraft/<name>, with level.dat only in "world":
+            // a listed folder without level.dat counts as the nearest parent folder that has one
+            List<String> fixed = new ArrayList<>();
+            for (String t : k.worlds) {
+                String w = t.replaceAll("/+$", "");
+                while (z.getEntry(w + "/level.dat") == null && w.contains("/")) w = w.substring(0, w.lastIndexOf('/'));
+                if (z.getEntry(w + "/level.dat") == null) w = t;
+                if (!fixed.contains(w)) fixed.add(w);
+            }
+            k.worlds = fixed;
             for (String t : k.worlds) {
                 if (t.isEmpty() || t.contains("..") || t.startsWith("/") || t.equalsIgnoreCase("plugins")) throw new IOException("the backup has a strange folder in it: " + t);
                 if (z.getEntry(t + "/level.dat") == null) throw new IOException("\"" + t + "\" in the backup is not a world (no level.dat)");

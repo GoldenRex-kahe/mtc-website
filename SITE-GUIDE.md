@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-19 (plugin 1.7.5)
+Last updated: 2026-12-20 (plugin 1.7.6)
 
 ---
 
@@ -173,7 +173,8 @@ Console & restarts), Bot profile · **WEBSITE** Community, Popup & theme · **SY
 - **Moderation and server control** (with the plugin): warn/mute/kick/ban, IP ban, website block, DMs, history, rules,
   live players, console, restarts, game log (like CoreProtect; to Discord for good, last 3000 on the site), PvP/mob log,
   combat tag + anti-logout, every Minecraft statistic per player (admins only, searchable), death inventories in detail
-  with GIVE BACK, Discord chat bridge, death log channel, Drive whole-server backups with one-click restore.
+  with GIVE BACK, Discord chat bridge, death log channel, Drive whole-server backups with one-click restore (a world is the folder with
+  `level.dat`; newer Paper keeps dimensions in `world/dimensions/minecraft/<name>`, counted as part of `world`).
 - **Tab list (plugin):** framed header (MTC EVENTS, event, Day X of Y, OPEN until / CLOSED), footer (online, staff,
   ping, team or role, website), ADMIN / STAFF tags in tab and chat (per person: Auto / ADMIN / STAFF / No tag).
 - **Alerts:** failures and successes to admins in Discord; staff list from Discord roles + extra names + LuckPerms groups.
@@ -227,6 +228,9 @@ is git-ignored). Never post test messages to the real Discord.
 ---
 
 ## Change log (newest first)
+
+- **2026-12-20** — Plugin 1.7.6: restore no longer fails with "not a world (no level.dat)" on newer Paper, where
+  dimensions live in `world/dimensions/minecraft/...`; old backups restore, new ones list the real `world` folder.
 
 - **2026-12-19** — Creator channel names and logos now refresh from YouTube by themselves (every 12 h) and with a new
   SYNC FROM YOUTUBE button; before, they were saved once at verification and never updated (e.g. BUILDERBASE's new logo).
