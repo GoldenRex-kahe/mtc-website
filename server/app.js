@@ -614,7 +614,17 @@ const hm = s => { const [h, m] = s.split(':').map(Number); return `${h % 12 || 1
 async function serverStatusOf(e) {
   const javaAddr = e.statusAddr && e.statusEdition !== 'bedrock' ? e.statusAddr : e.serverJava;
   const beAddr = e.serverBedrock ? e.serverBedrock.replace(/:\d+$/, '') + ':' + (e.serverBedrockPort || (e.serverBedrock.match(/:(\d+)$/) || [, 19132])[1]) : (e.statusAddr && e.statusEdition === 'bedrock' ? e.statusAddr : '');
-  const [java, bedrock] = await Promise.all([javaAddr ? mcping.status(javaAddr, 'java') : null, beAddr ? mcping.status(beAddr, 'bedrock') : null]);
+  let [java, bedrock] = await Promise.all([javaAddr ? mcping.status(javaAddr, 'java') : null, beAddr ? mcping.status(beAddr, 'bedrock') : null]);
+  // the MTC plugin checks in every 15 s: it is the truth for online / players. A ping from the website can fail even when
+  // the server is up (same host, firewall), so the ping only adds the MOTD and icon.
+  let seen = null; try { seen = serverPlugin.pluginSeen(); } catch {}
+  const fresh = seen && Date.now() - new Date(seen.at) < 90e3;
+  if (fresh && (!seen.slug || seen.slug === e.slug)) {
+    const ping = (java && java.online && java) || (bedrock && bedrock.online && bedrock) || {};
+    const fromPlugin = { ...ping, online: true, edition: ping.edition || 'java', version: ping.version || seen.mc || '', via: 'plugin',
+      players: { online: seen.players, max: seen.max, sample: (ping.players && ping.players.sample) || [] } };
+    if (javaAddr || !beAddr) java = fromPlugin; else bedrock = fromPlugin;
+  }
   return { java, bedrock };
 }
 // laid out like a server-status bot: name + MOTD, then Status / Player Count / Version, then how to join
@@ -623,15 +633,15 @@ function statusImage(e, st) {
   const main = st.java || st.bedrock, live = e.status === 'live';
   try {
     const ss = live ? sessionOf(e) : null, closed = ss && !ss.open ? ss : null;
-    const buf = statusCard.render({ title: e.title, closed: closed && { over: closed.over, day: closed.day, days: closed.days, opens: new Date(closed.opensAt), hours: `${hm(closed.from)} - ${hm(closed.to)}` }, online: !closed && !!(live && main && main.online), ended: ['completed', 'unsuccessful', 'cancelled'].includes(e.status),
+    const buf = statusCard.render({ title: e.title, closed: closed && { over: closed.over, day: closed.day, days: closed.days, opens: new Date(closed.opensAt), hours: `${hm(closed.from)} - ${hm(closed.to)}` }, online: !closed && !!(main && main.online), ended: ['completed', 'unsuccessful', 'cancelled'].includes(e.status),
       java: e.serverJava, bedrock: (e.serverBedrock || '').replace(/:\d+$/, ''), bedrockPort: e.serverBedrock ? (e.serverBedrockPort || (e.serverBedrock.match(/:(\d+)$/) || [, '19132'])[1]) : '',
-      extras: e.serverExtra || [], status: live ? main || {} : {} });
+      extras: e.serverExtra || [], status: main || {} });
     return { name: 'server-status.png', buf, type: 'image/png' };
   } catch (x) { logErr('status card', x); return null; }
 }
 function serverEmbed(e, st, thumb, withImage) {
   const url = cfg.publicUrl + '/event?slug=' + encodeURIComponent(e.slug), live = e.status === 'live', ended = ['completed', 'unsuccessful', 'cancelled'].includes(e.status);
-  const j = st.java, be = st.bedrock, main = j || be, on = !!(live && main && main.online);
+  const j = st.java, be = st.bedrock, main = j || be, on = !!(main && main.online);
   const code = v => '```\n' + String(v).slice(0, 120) + '\n```';
   const motd = on && main.motd ? main.motd.split('\n').map(l => l.trim()).filter(Boolean).slice(0, 2).join('\n') : '';
   const ss = live ? sessionOf(e) : null, closed = !!(ss && !ss.open), dayTxt = ss ? `**Day ${ss.day}**${ss.days ? ` of ${ss.days}` : ''}` : '';
@@ -679,13 +689,13 @@ function serverEmbedOut(e, url, description, fields, color, thumb, withImage, li
     footer: { text: live ? 'MTC Event Server · updates every 2 minutes' : 'MTC Event Server', icon_url: cfg.publicUrl + '/assets/logo.png' }, timestamp: new Date().toISOString() };
 }
 async function refreshServerPosts() {
-  for (const e of D().events.filter(x => x.serverPost && x.serverPost.active)) {
+  for (const e of D().events.filter(x => x.serverPost && (x.serverPost.active || !['completed', 'unsuccessful', 'cancelled'].includes(x.status) && !x.serverPost.gone))) {
     try {
-      const st = e.status === 'live' ? await serverStatusOf(e) : {};
+      const st = !['completed', 'unsuccessful', 'cancelled'].includes(e.status) ? await serverStatusOf(e) : {};
       const img = statusImage(e, st);
       await discord.edit(e.serverPost.channelId, e.serverPost.messageId, { embeds: [serverEmbed(e, st, '', !!img)] }, img ? [img] : []);
-      if (e.status !== 'live') { e.serverPost.active = false; store.save(); }   // one last edit when the event ends, then stop
-    } catch (x) { if (x.status === 404 || x.code === 10008) { e.serverPost.active = false; store.save(); } }
+      if (['completed', 'unsuccessful', 'cancelled'].includes(e.status)) { e.serverPost.active = false; store.save(); }   // one last edit when the event ends, then stop
+    } catch (x) { if (x.status === 404 || x.code === 10008) { e.serverPost.active = false; e.serverPost.gone = true; store.save(); } }
   }
 }
 if (!process.env.MTC_NO_BOT) setInterval(() => { if (discord.ready()) refreshServerPosts().catch(() => {}); }, 120e3).unref();
@@ -695,11 +705,11 @@ async function postServer(e, opt = {}) {
   if (e.serverJava || e.serverBedrock) {
     const url = cfg.publicUrl + '/event?slug=' + encodeURIComponent(e.slug), ping = opt.ping || {};
     const pre = [ping.everyone && '@everyone', ping.here && '@here', ...(ping.roles || []).map(r => `<@&${r}>`)].filter(Boolean).join(' ');
-    const st = e.status === 'live' ? await serverStatusOf(e) : {}, main = st.java || st.bedrock;
+    const st = !['completed', 'unsuccessful', 'cancelled'].includes(e.status) ? await serverStatusOf(e) : {}, main = st.java || st.bedrock;
     const img = statusImage(e, st);
     const btns = [{ label: 'Event page', url, emoji: '🔗' }, e.rules && { label: 'Rules', url: url + '#rules', emoji: '📜' }];
     const msg = await discord.send(ch, { content: pre, embeds: [serverEmbed(e, st, '', !!img)], components: linkRow(btns), allowed_mentions: { parse: ping.everyone || ping.here ? ['everyone'] : [], roles: ping.roles || [] } }, img ? [img] : []);
-    e.serverPost = { channelId: ch, messageId: msg.id, active: e.status === 'live', at: store.now() };
+    e.serverPost = { channelId: ch, messageId: msg.id, active: !['completed', 'unsuccessful', 'cancelled'].includes(e.status), at: store.now() };
     e.serverPostedAt = store.now(); store.save(); return;
   }
   const info = String(e.serverInfo || '').trim();

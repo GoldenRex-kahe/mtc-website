@@ -229,6 +229,10 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-21** — Discord server-status card: online / players now come from the MTC plugin check-in (the website's own
+  ping can fail on the same host), the ping only adds MOTD and icon. The card is checked and updated every 2 min from
+  posting until the event ends (before, only while LIVE, so an open event always showed "Cannot reach").
+
 - **2026-12-20** — Java skins: saved copy kept 1 h (was 6 h), browsers 10 min, and cleared when a member saves their
   Minecraft name (account page or creator edit), so a changed skin shows at once (`forgetSkin` in app.js).
 
