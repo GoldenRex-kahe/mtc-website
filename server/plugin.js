@@ -128,7 +128,9 @@ module.exports = function install(x) {
     const staff = { names: [...new Set([...hooks.autoStaff().map(s => s.name), ...(P().staffExtra || [])].map(n => wlName(n, /^[.*]/.test(n) || / /.test(n))).filter(Boolean))], admins: [...new Set(hooks.autoStaff().filter(s => s.admin).map(s => wlName(s.name, /^[.*]/.test(s.name) || / /.test(s.name))))], groups: P().staffGroups || null,
       tags: Object.fromEntries(Object.entries(P().staffTags || {}).map(([n, t]) => [wlName(n, /^[.*]/.test(n) || / /.test(n)), t]).filter(([n]) => n)) };   // per person: admin / staff / none
     const whitelist = wl ? { on: true, v: wl.v, msg: wl.msg, ...(q('wlv') === wl.v ? {} : { players: wl.players }) } : { on: false };
-    return { ...stateOf(ev0), whitelist, staff, ...hooks.extra(), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, uuid: c.uuid, snap: c.snap, name: c.name, by: c.by })) };
+    // server slots = players registered for the event (not rejected / cancelled) + extra names + staff; 0 = leave the server's own setting
+    const slots = ev0 ? D().registrations.filter(r => r.eventId === ev0.id && !['rejected', 'cancelled', 'withdrawn', 'removed'].includes(r.status)).length + (ev0.wlExtra || []).length + staff.names.length : 0;
+    return { ...stateOf(ev0), whitelist, staff, slots, ...hooks.extra(), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, uuid: c.uuid, snap: c.snap, name: c.name, by: c.by })) };
   });
 
   // ---- admin

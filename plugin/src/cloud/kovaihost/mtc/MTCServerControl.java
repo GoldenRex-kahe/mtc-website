@@ -211,6 +211,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         applyBackupFromWebsite(j);
         bridge.apply(j);
         applyWhitelist(j);
+        applySlots(j);
         JsonElement stf = j.get("staff");
         if (stf != null && stf.isJsonObject()) {
             Set<String> ns = new HashSet<>(); JsonElement na = stf.getAsJsonObject().get("names");
@@ -578,9 +579,34 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         } catch (Exception ex) { getLogger().warning("Could not read whitelist-cache.json: " + ex.getMessage()); }
     }
 
+    /** server slots from the website: registered players + staff (config "auto-slots: false" turns it off) */
+    private void applySlots(JsonObject j) {
+        if (!getConfig().getBoolean("auto-slots", true) || !j.has("slots")) return;
+        int n = j.get("slots").getAsInt(); if (n < 1) return;
+        n = Math.max(n, Bukkit.getOnlinePlayers().size());
+        if (n == Bukkit.getMaxPlayers()) return;
+        final int slots = n;
+        Bukkit.getScheduler().runTask(this, () -> { try { Bukkit.setMaxPlayers(slots); getLogger().info("Server slots set to " + slots + " (registered players + staff)."); } catch (Throwable t) { getLogger().warning("Could not set the server slots: " + t.getMessage()); } });
+    }
+
     @EventHandler(priority = EventPriority.HIGH)
     public void onPing(ServerListPingEvent e) {
         if (known && managed && motd != null && !motd.isEmpty() && getConfig().getBoolean("change-motd", true)) e.setMotd(motd);
+        if (getConfig().getBoolean("hide-player-names", true)) hideNames(e);
+    }
+    /** the server list's hover list shows MTC lines instead of who is online (Paper); on plain Spigot the names are just hidden */
+    private void hideNames(ServerListPingEvent e) {
+        int on = Bukkit.getOnlinePlayers().size();
+        String[] lines = { "§6§lMTC EVENTS", "§e" + on + " §7player" + (on == 1 ? "" : "s") + " in game", "§7mtc.kovaihost.cloud" };
+        try {   // Paper 1.20.2+: getListedPlayers() of ListedPlayerInfo(name, uuid)
+            @SuppressWarnings("unchecked") List<Object> list = (List<Object>) e.getClass().getMethod("getListedPlayers").invoke(e);
+            Class<?> info = Class.forName("com.destroystokyo.paper.event.server.PaperServerListPingEvent$ListedPlayerInfo");
+            java.lang.reflect.Constructor<?> mk = info.getConstructor(String.class, UUID.class);
+            list.clear();
+            for (String l : lines) list.add(mk.newInstance(l, new UUID(0, 0)));
+            return;
+        } catch (Throwable ignored) {}
+        try { for (java.util.Iterator<Player> it = e.iterator(); it.hasNext(); ) { it.next(); it.remove(); } } catch (Throwable ignored) {}
     }
 
     // ------------------------------------------------------------------ /mtcserver

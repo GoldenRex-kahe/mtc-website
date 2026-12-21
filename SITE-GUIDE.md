@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-20 (plugin 1.7.6)
+Last updated: 2026-12-21 (plugin 1.7.7)
 
 ---
 
@@ -228,6 +228,11 @@ is git-ignored). Never post test messages to the real Discord.
 ---
 
 ## Change log (newest first)
+
+- **2026-12-21** — Plugin 1.7.7: server slots follow the website (`slots` in `/api/plugin/state` = registrations not
+  rejected/cancelled + extra names + staff; config `auto-slots: false` to turn off). The server list hover shows
+  MTC EVENTS / N players in game / site instead of player names (Paper; plain Spigot just hides them;
+  config `hide-player-names: false`).
 
 - **2026-12-21** — Discord server-status card: online / players now come from the MTC plugin check-in (the website's own
   ping can fail on the same host), the ping only adds MOTD and icon. The card is checked and updated every 2 min from
