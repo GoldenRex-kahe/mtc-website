@@ -158,10 +158,12 @@ function teamsOf(e) {
   const list = [...teams.values()].sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true })).map((t, i) => ({ id: 'mtc' + i, color: TEAM_COLORS[i % TEAM_COLORS.length], ...t }));
   return { play, list, solo, noMc, soloLabel: (e.teamSoloLabel || 'No Team').replace(/§/g, '').slice(0, 16) };
 }
+// registration can be closed by time while the status still says open
+const regClosed = e => e.status === 'open' && !!e.closeAt && Date.now() >= new Date(e.closeAt).getTime();
 function pubEvent(e) {
   const regs = D().registrations.filter(r => r.eventId === e.id);
   // server address is only public while the event is live
-  return { ...e, files: (e.files || []).map(pubFile), serverInfo: e.status === 'live' ? e.serverInfo || '' : '', statusAddr: undefined, hasStatus: !!(e.statusAddr || e.serverJava || e.serverBedrock),
+  return { ...e, regClosed: regClosed(e), files: (e.files || []).map(pubFile), serverInfo: e.status === 'live' ? e.serverInfo || '' : '', statusAddr: undefined, hasStatus: !!(e.statusAddr || e.serverJava || e.serverBedrock),
     editions: [e.serverJava ? 'Java' : '', e.serverBedrock ? 'Bedrock' : ''].filter(Boolean),   // which editions can join (the addresses stay hidden until live)
     teamLabel: teamText(e), teamShort: teamText(e, true), teamForm: e.teamForm || 'choose', teamPlay: playOf(e),
     ...(e.status === 'live' ? {} : { serverJava: '', serverBedrock: '', serverBedrockPort: '', serverExtra: [] }), serverPost: undefined, reminded: undefined, remindedFor: undefined, taken: regs.filter(r => r.status === 'pending' || r.status === 'approved').length,
@@ -426,6 +428,10 @@ function eventFields(b, prev = {}) {
     dateLabel: str(b.dateLabel, 40, prev.dateLabel || ''),
     start: b.start !== undefined ? isoOrNull(b.start) : (prev.start || null),
     end: b.end !== undefined ? isoOrNull(b.end) : (prev.end || null),
+    // automatic status: registration opens / closes at these times, live at the start, completed at the end (only when autoStatus is on)
+    openAt: b.openAt !== undefined ? isoOrNull(b.openAt) : (prev.openAt || null),
+    closeAt: b.closeAt !== undefined ? isoOrNull(b.closeAt) : (prev.closeAt || null),
+    autoStatus: b.autoStatus !== undefined ? !!b.autoStatus : !!prev.autoStatus,
     days: int(b.days, 0, 365, prev.days || 0), daysPlayed: int(b.daysPlayed, 0, 365, prev.daysPlayed || 0),
     slots: int(b.slots, 0, 1000, prev.slots || 0), teamSize: int(b.teamSize, 1, 20, prev.teamSize || 1),
     // team events: how teams are made (players form their own / admins put players in teams / random draw)
@@ -1227,7 +1233,7 @@ async function canJoin(u) {
 on('POST', '/api/events/:slug/register', async (req, res, p) => {
   const u = needUser(req); const e = evBy(p.slug);
   if (!e || e.status === 'draft') throw err(404, 'Event not found.');
-  if (e.status !== 'open') throw err(400, 'Registration is closed for this event.');
+  if (e.status !== 'open' || regClosed(e)) throw err(400, 'Registration is closed for this event.');
   await canJoin(u);
   if (u.uid !== 'admin' && !mcOf(u.uid, u.un).mc) throw err(400, 'Add your Minecraft username on your account page first.');
   const regs = D().registrations.filter(r => r.eventId === e.id && r.status !== 'withdrawn' && r.status !== 'rejected');
@@ -2371,6 +2377,22 @@ setInterval(async () => {
 const bridge = require('./bridge')({ on, D, store, cfg, err, readBody, needAdmin, discord, logErr, gatewayState: () => gateway.state,
   pluginAuth: serverPlugin.pluginAuth, addCommand: serverPlugin.addCommand, pluginSeen: serverPlugin.pluginSeen, hooks: serverPlugin.hooks });
 bridge.NO_LOG.forEach(k => NO_LOG.add(k));
+// automatic event status: soon -> open at openAt, open/soon -> live at start, live -> completed at end (events with autoStatus on; moves forward only)
+function autoStatusTick() {
+  const now = Date.now(), at = v => (v ? new Date(v).getTime() : NaN);
+  for (const e of D().events) {
+    if (!e.autoStatus || ['draft', 'completed', 'unsuccessful', 'cancelled'].includes(e.status)) continue;
+    let to = '';
+    if (e.status === 'live') { if (at(e.end) <= now) to = 'completed'; }
+    else if (at(e.start) <= now) to = (at(e.end) <= now) ? 'completed' : 'live';
+    else if (e.status === 'soon' && at(e.openAt) <= now && !(at(e.closeAt) <= now)) to = 'open';
+    if (!to || to === e.status) continue;
+    const from = e.status; e.status = to; e.updatedAt = store.now(); store.save();
+    console.log(`[auto status] ${e.title}: ${from} -> ${to}`);
+  }
+}
+setInterval(() => { try { autoStatusTick(); } catch (x) { logErr('auto status', x); } }, 20e3).unref();
+setTimeout(() => { try { autoStatusTick(); } catch {} }, 5e3).unref();
 // live server control: players, moderation, event controls, game settings, stats, console, restarts, plugin auto-update (server/live.js)
 const liveCtl = require('./live')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, alertUser, logErr, discord, pluginAuth: serverPlugin.pluginAuth, pluginSeen: serverPlugin.pluginSeen });
 liveCtl.NO_LOG.forEach(k => NO_LOG.add(k));
@@ -2572,7 +2594,7 @@ async function onCommand(it) {
       audit.log({ who: { id: who.id, name: who.name, username: who.username, avatar: who.avatar }, kind: 'member', icon: '↩️', title: `Withdrew from ${e.title} (in Discord)` });
       return reply(it, note('↩️ Withdrawn', `You left **${e.title}**.`, 0x777777), true);
     }
-    if (e.status !== 'open') return reply(it, note('Registration closed', `Registration for **${e.title}** is not open.`, 0xa63a2b, [{ label: 'Event page', url: pageOfEvent(e), emoji: '🔗' }]), true);
+    if (e.status !== 'open' || regClosed(e)) return reply(it, note('Registration closed', `Registration for **${e.title}** is not open.`, 0xa63a2b, [{ label: 'Event page', url: pageOfEvent(e), emoji: '🔗' }]), true);
     try { await canJoin(u); } catch (x) { return reply(it, note('Cannot register', x.message, 0xa63a2b), true); }
     if (!mcOf(who.id, who.username).mc) return reply(it, note('Set your Minecraft name first', 'Use `/setmc name:YourName` and then try again.', 0xa63a2b), true);
     if ((e.form || []).some(q => q.required)) return reply(it, note('Register on the website', `**${e.title}** has a few questions to answer, so please register on the event page.`, ORANGE, [{ label: 'Register', url: pageOfEvent(e), emoji: '📝' }]), true);

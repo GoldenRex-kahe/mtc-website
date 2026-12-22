@@ -322,6 +322,9 @@ function eventForm(e) {
       <div><label for="f_type">Type</label><select id="f_type">${Object.entries(TYPES).map(([k, l]) => `<option value="${k}"${v.type === k ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
       <div class="full"><label>Starts <span class="soft">(shows a countdown on the site; optional)</span></label>${dtField('f_start', v.start)}</div>
       <div class="full"><label>Ends <span class="soft">(optional)</span></label>${dtField('f_end', v.end)}</div>
+      <div class="full"><label><input type="checkbox" id="f_auto"${v.autoStatus ? ' checked' : ''}> Change the status automatically by time <span class="soft">(Coming soon → Registration open at the open time → Live now at the start → Completed at the end)</span></label></div>
+      <div class="full"><label>Registration opens <span class="soft">(optional; needs the box above)</span></label>${dtField('f_openAt', v.openAt)}</div>
+      <div class="full"><label>Registration closes <span class="soft">(optional; sign-ups stop at this time, the event stays as it is)</span></label>${dtField('f_closeAt', v.closeAt)}</div>
       <div><label for="f_dateLabel">Date text <span class="soft">(if no exact time, e.g. "January 2027")</span></label><input type="text" id="f_dateLabel" maxlength="40" value="${esc(v.dateLabel || '')}"></div>
       <div><label for="f_prize">Prize <span class="soft">(optional)</span></label><input type="text" id="f_prize" maxlength="120" value="${esc(v.prize || '')}"></div>
       <div><label for="f_slots">Slots <span class="soft">(0 = no limit)</span></label><input type="number" id="f_slots" min="0" max="1000" value="${v.slots || 0}"></div>
@@ -430,7 +433,7 @@ function eventForm(e) {
     ev.preventDefault(); const btn = ev.target.querySelector('button[type=submit]'); btn.disabled = true;
     try {
       const g = id => $('#f_' + id).value;
-      const body = {title: g('title'), status: g('status'), type: g('type'), start: readDt('f_start', 'Starts'), end: readDt('f_end', 'Ends'), dateLabel: g('dateLabel'), prize: g('prize'),
+      const body = {title: g('title'), status: g('status'), type: g('type'), start: readDt('f_start', 'Starts'), end: readDt('f_end', 'Ends'), openAt: readDt('f_openAt', 'Registration opens'), closeAt: readDt('f_closeAt', 'Registration closes'), autoStatus: $('#f_auto').checked, dateLabel: g('dateLabel'), prize: g('prize'),
         slots: g('slots'), teamSize: teamSizeOf(), teamForm: playOf() === 'both' ? 'choose' : g('teamForm'), teamApproval: $('#f_teamApproval').checked, teamRequests: $('#f_teamRequests').checked, teamEditHours: $('#f_teamEditHours').value, teamSoloLabel: $('#f_teamSoloLabel').value, autoWhitelist: $('#f_autoWl').value, lbPoints: Object.fromEntries([...document.querySelectorAll('[data-lbp]')].map(i => [i.dataset.lbp, i.value])), wlExtra: $('#f_wlExtra').value, teamPlay: playOf(), days: g('days'), daysPlayed: g('daysPlayed'), summary: g('summary'), rules: g('rules'), serverInfo: g('serverInfo'), serverJava: g('serverJava'), serverBedrock: g('serverBedrock'), serverBedrockPort: g('serverBedrockPort'), hoursFrom: readTm('f_hoursFrom'), hoursTo: readTm('f_hoursTo'),
         serverExtra: [...document.querySelectorAll('#srvExtra .sx')].map(r => ({label: r.querySelector('.sxl').value, value: r.querySelector('.sxv').value})), statusAddr: '', notes: g('notes'),
         results: [...resBox.children].map(d => { const i = d.querySelectorAll('input'); return {place: i[0].value, name: i[1].value, points: i[2].value, note: i[3].value}; }), postDiscord: $('#f_post').checked, ...($('#f_post').checked && evDc ? evDc.get() : {}), form: evForm.get(), ...(e ? MTCArchive.read() : {})};

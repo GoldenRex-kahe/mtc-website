@@ -147,7 +147,9 @@ Console & restarts), Bot profile · **WEBSITE** Community, Popup & theme · **SY
 
 ## 7. Features (what exists)
 
-- **Events:** statuses soon/open/live/completed/unsuccessful/cancelled, registration forms (custom questions;
+- **Events:** statuses soon/open/live/completed/unsuccessful/cancelled (optional automatic status per event: `autoStatus` +
+  `openAt` soon->open, `start` ->live, `end` ->completed, checked every 20 s by `autoStatusTick` in app.js, forward only;
+  `closeAt` stops registration by time without changing the status, exposed as `regClosed`), registration forms (custom questions;
   renaming a choice moves its saved answers), slots, prize, banner, rules, teams (solo / teams / both; captain picks
   vice; invite codes; join requests; optional admin approval; edit deadline; "[No Team]" tag), check-in, results,
   feedback, Discord announcements and reminders, auto-whitelist (Java + Bedrock), Google Sheets export.
@@ -229,6 +231,10 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-22** — Events: optional automatic status by time (Admin > Events > Edit: "Change the status automatically by
+  time", Registration opens, Registration closes). Coming soon -> Registration open at the open time, -> Live now at the
+  start, -> Completed at the end; registration closes at the close time (event page shows REGISTRATION CLOSED, the
+  register API and Discord /register refuse). Off by default; manual status changes still work.
 - **2026-12-22** — Plugin 1.8.1: frozen players (paused / held / countdown / frozen one by one) are not collidable, so
   they do not push each other off a small map or take entity cramming damage, and take no damage at all while frozen.
   Collision comes back when they can move (only for players the plugin changed).

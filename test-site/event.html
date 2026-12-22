@@ -521,6 +521,10 @@ async function regBox(e, mine, u, who) {
     };
     return;
   }
+  if (e.status === 'open' && e.regClosed) {
+    box.innerHTML = '<h2>REGISTRATION CLOSED</h2><p class="soft">Registration for this event has closed. Watch our Discord for updates.</p>';
+    return;
+  }
   if (e.status !== 'open') {
     const future = e.start && new Date(e.start) > Date.now();
     box.innerHTML = `<h2>${e.status === 'soon' ? 'COMING SOON' : 'REGISTRATION'}</h2><p class="soft">${e.status === 'live' ? 'This event is running now.' : e.status === 'completed' ? 'This event has finished.' : e.status === 'unsuccessful' ? 'This event did not go as planned. Thanks to everyone who played!' : e.status === 'cancelled' ? 'This event was cancelled.' : 'Registration opens soon. Watch our Discord for the announcement.'}</p>
