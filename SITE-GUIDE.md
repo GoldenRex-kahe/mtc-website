@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-22 (plugin 1.8.2)
+Last updated: 2026-12-22 (plugin 1.8.3)
 
 ---
 
@@ -231,6 +231,8 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-22** — Plugin 1.8.3: `/vanish` sends non-admins a fake "<name> left the game" (and "joined the game" when
+  turned off); logging out while vanished shows no quit message.
 - **2026-12-22** — Plugin 1.8.2: the tab list footer shows India time (updates every 5 s); new in-game `/vanish` (alias
   `/v`, permission mtc.admin) hides the admin from non-admin players and from their tab list, until toggled off or logout.
 - **2026-12-22** — Events: optional automatic status by time (Admin > Events > Edit: "Change the status automatically by

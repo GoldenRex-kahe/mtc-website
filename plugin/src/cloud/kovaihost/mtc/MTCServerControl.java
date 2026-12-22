@@ -344,8 +344,9 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         for (Player o : Bukkit.getOnlinePlayers()) {
             if (o == p || o.hasPermission("mtc.admin")) continue;
             try { if (on) o.hidePlayer(this, p); else o.showPlayer(this, p); } catch (Throwable ignored) {}
+            o.sendMessage(ChatColor.YELLOW + p.getName() + (on ? " left the game" : " joined the game"));   // fake message so nobody notices the vanish
         }
-        p.sendMessage(P + (on ? ChatColor.GREEN + "Vanish on: " + ChatColor.GRAY + "players cannot see you or find you in tab. Other admins still can." : ChatColor.GRAY + "Vanish off. Everyone can see you."));
+        p.sendMessage(P + (on ? ChatColor.GREEN + "Vanish on: " + ChatColor.GRAY + "players cannot see you or find you in tab, and they got a fake leave message. Other admins still can." : ChatColor.GRAY + "Vanish off. Everyone can see you."));
     }
     /** The framed event header at the top of the tab list, and a footer with online / staff / your ping / your team. */
     private void updateTab() {
@@ -371,7 +372,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     @EventHandler
     public void onJoin(PlayerJoinEvent e) { placeInTeam(e.getPlayer()); hideVanishedFrom(e.getPlayer()); Bukkit.getScheduler().runTask(this, this::updateTab); }
     @EventHandler
-    public void onQuit(PlayerQuitEvent e) { vanished.remove(e.getPlayer().getUniqueId()); Bukkit.getScheduler().runTask(this, this::updateTab); }
+    public void onQuit(PlayerQuitEvent e) { if (vanished.remove(e.getPlayer().getUniqueId())) { try { e.setQuitMessage(null); } catch (Throwable ignored) {} } Bukkit.getScheduler().runTask(this, this::updateTab); }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onChat(AsyncPlayerChatEvent e) {
