@@ -69,6 +69,17 @@ module.exports = function install(x) {
   const detailOf = e => { const x = e && e.detail; if (!x || typeof x !== 'object') return null;
     const arr = v => (Array.isArray(v) ? v : []).slice(0, 60).map(s => clean(s).slice(0, 300)).filter(Boolean);
     return { armor: arr(x.armor).slice(0, 4), main: clean(x.main).slice(0, 300), off: clean(x.off).slice(0, 300), items: arr(x.items) }; };
+  // everything the plugin told about a death (for the admin page): cause, killer, where, and the server health then
+  function deathOf(e) {
+    const num = k => (e[k] === undefined || e[k] === null || e[k] === '' || isNaN(+e[k]) ? undefined : +e[k]);
+    const txt = (k, n = 60) => (e[k] ? clean(e[k]).slice(0, n) : undefined);
+    const d = { cause: txt('cause', 40), killer: txt('killer'), killerType: txt('killerType', 40), weapon: txt('weapon', 120), dim: txt('dim', 20), biome: txt('biome', 40),
+      keepInv: e.keepInv === undefined ? undefined : !!e.keepInv, droppedXp: num('droppedXp'), online: num('online'),
+      tps1: num('tps1'), tps5: num('tps5'), tps15: num('tps15'), mspt: num('mspt'), ping: num('ping'), memUsed: num('memUsed'), memMax: num('memMax'), chunks: num('chunks') };
+    for (const k of Object.keys(d)) if (d[k] === undefined) delete d[k];
+    const l = lagOf(e); if (l.any) d.lag = l.bad ? 'bad' : l.warn ? 'some' : 'none';
+    return d;
+  }
   function noteSnapshot(e) {
     const uuid = String(e.uuid || '').toLowerCase(); if (!/^[0-9a-f-]{32,36}$/.test(uuid)) return;
     const all = invData(), p = all[uuid] = all[uuid] || { name: '', snaps: [] };
@@ -76,7 +87,7 @@ module.exports = function install(x) {
     if (p.snaps.some(s => s.id === e.id)) return;
     p.snaps.unshift({ id: String(e.id).slice(0, 60), reason: String(e.reason || '').slice(0, 20), at: new Date(+e.at || Date.now()).toISOString(), items: +e.items || 0,
       summary: clean(e.summary).slice(0, 300), loc: clean(e.loc).slice(0, 80), msg: clean(e.msg).slice(0, 200), xp: +e.xp || 0 ,
-      ...(e.tps1 !== undefined || e.mspt !== undefined ? { tps: +e.tps1 || 0, mspt: +e.mspt || 0, ping: +e.ping || 0 } : {}), ...(detailOf(e) ? { detail: detailOf(e) } : {}) });
+      ...(e.reason === 'death' ? { death: deathOf(e) } : {}), ...(detailOf(e) ? { detail: detailOf(e) } : {}) });
     p.snaps = p.snaps.slice(0, 25);
     if (e.reason === 'death') deathLog(e, p.name);
     const names = Object.keys(all); if (names.length > 500) { names.sort((a, b) => String(all[a].at).localeCompare(String(all[b].at))); for (const k of names.slice(0, names.length - 500)) delete all[k]; }

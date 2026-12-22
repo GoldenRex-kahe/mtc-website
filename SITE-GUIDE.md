@@ -229,6 +229,10 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-22** — Admin → MC Server → Inventories: each death snapshot shows cause, killer and weapon, dimension and
+  biome, items kept/dropped, XP dropped, players online, and server health (TPS 1/5/15, MSPT, ping, RAM, chunks) with
+  coloured bars; a LAG DEATH? badge and a "possible lag" count per player. Stored as `death` on the snapshot (bridge.js).
+
 - **2026-12-22** — Plugin 1.7.8: every death records server health (TPS 1/5/15 min, MSPT, the player's ping, RAM,
   loaded chunks). The Discord death log shows a "Server health" field and marks "possible lag death" when TPS < 15,
   MSPT > 60 or ping > 400 (yellow from TPS < 18.5, MSPT > 45, ping > 200). Saved on the inventory snapshot too.
