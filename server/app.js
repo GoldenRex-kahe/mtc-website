@@ -2374,6 +2374,16 @@ bridge.NO_LOG.forEach(k => NO_LOG.add(k));
 // live server control: players, moderation, event controls, game settings, stats, console, restarts, plugin auto-update (server/live.js)
 const liveCtl = require('./live')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, alertUser, logErr, discord, pluginAuth: serverPlugin.pluginAuth, pluginSeen: serverPlugin.pluginSeen });
 liveCtl.NO_LOG.forEach(k => NO_LOG.add(k));
+// Admin → MC Server → Players: CLEAR PLAYER DATA (for wiping test / bot data). Website accounts and registrations stay.
+on('POST', '/api/admin/players/clear', async req => {
+  const u = needAdmin(req), b = await readBody(req);
+  if (b.confirm !== 'CLEAR') throw err(400, 'Type CLEAR to confirm.');
+  const out = liveCtl.clearData({ stats: !!b.stats, gamelog: !!b.gamelog, eventStats: !!b.eventStats, reports: !!b.reports, moderation: !!b.moderation });
+  if (b.inventories) out.inventories = bridge.clearInventories();
+  if (b.server) out.server = serverPlugin.addCommand({ type: 'clearplayers', by: (u && (u.name || u.un)) || 'admin' }).id;
+  audit.log({ who: u, kind: 'admin', icon: '🧹', title: 'Cleared player data', details: Object.entries(out).map(([k, v]) => [k, String(v)]) });
+  return { ok: true, cleared: out };
+});
 // staff who can always join the Minecraft server: website admins (Discord admin roles) and the staff role, by the Minecraft name on their website account
 let staffMc = [];
 async function refreshStaffMc() {

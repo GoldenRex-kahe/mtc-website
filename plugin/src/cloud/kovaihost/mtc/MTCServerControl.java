@@ -431,6 +431,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 case "invrestore":
                     try { ack(id, true, inv.restore(str(c, "uuid"), str(c, "snap"))); } catch (Exception ex) { ack(id, false, ex.getMessage()); }
                     break;
+                case "clearplayers": Bukkit.getScheduler().runTask(this, () -> clearPlayers(id, by)); break;
                 default: ack(id, false, "Plugin " + getDescription().getVersion() + " does not know \"" + type + "\". Update the plugin.");
             }
         }
@@ -450,6 +451,36 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         } catch (Exception ex) { getLogger().warning("Could not send the backup report to the website: " + ex.getMessage()); return false; }
     }
     /** the result of a website button */
+    /** CLEAR PLAYER DATA on the website (test data): Minecraft statistics of everyone + this plugin's inventory snapshots */
+    private void clearPlayers(String id, String by) {
+        int online = 0, files = 0;
+        try {
+            for (Player p : Bukkit.getOnlinePlayers()) { resetStats(p); online++; }
+            java.util.Set<String> keep = new java.util.HashSet<>(); for (Player p : Bukkit.getOnlinePlayers()) keep.add(p.getUniqueId().toString());
+            java.io.File wf = Bukkit.getWorlds().get(0).getWorldFolder();
+            for (java.io.File base = wf; base != null; base = base.getParentFile()) {   // newer Paper: the level folder may be above the dimension folder
+                for (String sub : new String[]{"stats", "players/stats"}) {
+                    java.io.File[] fs = new java.io.File(base, sub).listFiles((d, n) -> n.endsWith(".json"));
+                    if (fs != null) for (java.io.File f : fs) if (!keep.contains(f.getName().replace(".json", "")) && f.delete()) files++;
+                }
+                if (new java.io.File(base, "level.dat").exists()) break;
+            }
+            int snaps = inv.clearAll();
+            String m = "Cleared: statistics of " + online + " online player(s) reset, " + files + " statistics file(s) deleted, " + snaps + " inventory snapshot folder(s) deleted.";
+            getLogger().info(m + " (by " + by + ")"); Bukkit.getScheduler().runTaskAsynchronously(this, () -> ack(id, true, m));
+        } catch (Exception ex) { String em = ex.getMessage(); Bukkit.getScheduler().runTaskAsynchronously(this, () -> ack(id, false, em)); }
+    }
+    private static void resetStats(Player p) {
+        for (org.bukkit.Statistic st : org.bukkit.Statistic.values()) {
+            try {
+                switch (st.getType()) {
+                    case UNTYPED: if (p.getStatistic(st) != 0) p.setStatistic(st, 0); break;
+                    case BLOCK: case ITEM: for (org.bukkit.Material m : org.bukkit.Material.values()) { if (m.isLegacy() || (st.getType() == org.bukkit.Statistic.Type.BLOCK) != m.isBlock()) continue; try { if (p.getStatistic(st, m) != 0) p.setStatistic(st, m, 0); } catch (Throwable ignored) {} } break;
+                    case ENTITY: for (org.bukkit.entity.EntityType t : org.bukkit.entity.EntityType.values()) { try { if (t.isAlive() && p.getStatistic(st, t) != 0) p.setStatistic(st, t, 0); } catch (Throwable ignored) {} } break;
+                }
+            } catch (Throwable ignored) {}
+        }
+    }
     void ack(String id, boolean ok, String msg) {
         JsonObject a = new JsonObject(); a.addProperty("id", id); a.addProperty("ok", ok); a.addProperty("msg", msg == null ? "" : msg);
         JsonArray arr = new JsonArray(); arr.add(a); JsonObject r = new JsonObject(); r.add("acks", arr);

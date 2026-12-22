@@ -1377,7 +1377,32 @@
       .ps-cols{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:14px}.ps-top{display:flex;gap:14px;align-items:center}.ps-top img{width:64px;height:64px;border:3px solid #000;image-rendering:pixelated}</style>`);
     if (!name) {   // the list
       box.innerHTML = `<div class="card"><div class="row" style="align-items:center;gap:8px"><h2 style="margin:0;flex:1">PLAYERS</h2><input type="search" id="ps_q" placeholder="Search a Minecraft name" style="max-width:280px" value="${esc(box._q || '')}"></div>
-        <p class="soft small">Everyone who played on the server, with Minecraft's own statistics (admins only). Click a player for everything.</p><div id="ps_list"><p class="soft">Loading…</p></div></div>`;
+        <p class="soft small">Everyone who played on the server, with Minecraft's own statistics (admins only). Click a player for everything.</p><div id="ps_list"><p class="soft">Loading…</p></div></div>
+        <div class="card"><h2>🧹 CLEAR PLAYER DATA</h2>
+          <p class="soft small">Wipes saved Minecraft player data, for example after testing with bots. Website accounts, registrations, events and teams stay. This cannot be undone (the daily website backup still has the old data for a while).</p>
+          <div class="small" style="display:grid;gap:6px;margin:10px 0">
+            <label><input type="checkbox" id="cl_stats" checked> Players list and statistics (this page)</label>
+            <label><input type="checkbox" id="cl_inv" checked> Player inventories and deaths (snapshots on the website)</label>
+            <label><input type="checkbox" id="cl_gl" checked> Game log</label>
+            <label><input type="checkbox" id="cl_ev" checked> Event leaderboard points from the server (kills, deaths, play time per registration)</label>
+            <label><input type="checkbox" id="cl_rep" checked> Player reports (/report)</label>
+            <label><input type="checkbox" id="cl_srv" checked> On the Minecraft server too: Minecraft's own statistics and the plugin's inventory snapshots (needs plugin 1.7.9, the server must be running)</label>
+            <label><input type="checkbox" id="cl_mod"> Moderation history: bans, mutes, warnings, IP bans (off by default)</label>
+          </div>
+          <div class="row"><input type="text" id="cl_conf" placeholder="Type CLEAR" autocomplete="off" style="max-width:180px"><button class="btn red" id="cl_go">CLEAR PLAYER DATA</button></div></div>`;
+      const cq = s => box.querySelector(s);
+      cq('#cl_go').onclick = async () => {
+        if (cq('#cl_conf').value.trim() !== 'CLEAR') return toast('Type CLEAR in the box first.', true);
+        if (!confirm('Delete the ticked player data now? This cannot be undone.')) return;
+        const body = { confirm: 'CLEAR', stats: cq('#cl_stats').checked, inventories: cq('#cl_inv').checked, gamelog: cq('#cl_gl').checked, eventStats: cq('#cl_ev').checked, reports: cq('#cl_rep').checked, server: cq('#cl_srv').checked, moderation: cq('#cl_mod').checked };
+        cq('#cl_go').disabled = true;
+        try { const r = await api('/api/admin/players/clear', { method: 'POST', body }); const c = r.cleared || {};
+          const parts = [c.stats !== undefined && c.stats + ' players', c.inventories !== undefined && c.inventories + ' inventories', c.gamelog !== undefined && c.gamelog + ' log lines', c.eventStats !== undefined && c.eventStats + ' event stats', c.reports !== undefined && c.reports + ' reports', c.moderation !== undefined && c.moderation + ' moderation entries'].filter(Boolean);
+          toast('Cleared ' + parts.join(', ') + (c.server ? '. The Minecraft server clears its side within 15 seconds; the result shows in the staff channel.' : '.'));
+          cq('#cl_conf').value = ''; draw();
+        } catch (x) { toast(x.message, true); }
+        cq('#cl_go').disabled = false;
+      };
       const q = box.querySelector('#ps_q');
       const draw = async () => { box._q = q.value; let d; try { d = await api('/api/admin/players?q=' + encodeURIComponent(q.value.trim())); } catch (x) { box.querySelector('#ps_list').innerHTML = `<p class="msg err">${esc(x.message)}</p>`; return; }
         box.querySelector('#ps_list').innerHTML = d.players.length ? `<p class="soft small">${d.players.length} of ${d.total}</p><div class="tablewrap"><table><thead><tr><th>PLAYER</th><th class="num">PLAYED</th><th class="num hide-s">KILLS</th><th class="num hide-s">DEATHS</th><th class="hide-s">LAST SEEN</th></tr></thead><tbody>${d.players.map(p => `<tr><td><a href="#" data-pl="${esc(p.name)}"><b>${esc(p.name)}</b></a> <span class="lv-tag">${p.be ? 'Bedrock' : 'Java'}</span>${p.online ? ' <span style="color:#7fdc6c">●</span>' : ''}</td><td class="num">${p.play} h</td><td class="num hide-s">${p.kills}</td><td class="num hide-s">${p.deaths}</td><td class="hide-s small soft">${esc(new Date(p.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' }))}</td></tr>`).join('')}</tbody></table></div>` : '<p class="soft">Nobody found. Stats appear after a player plays on a server with plugin 1.7.0+.</p>';

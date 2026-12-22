@@ -380,5 +380,15 @@ module.exports = function install(x) {
     e.results = rows.slice(0, 10).map((r, i) => ({ place: i + 1, name: r.name, points: String(r[by]) }));   // shown as "N pts" on the event page store.save();
     return { ok: true, results: e.results };
   });
-  return { NO_LOG: ['POST /api/plugin/live', 'GET /api/admin/live', 'GET /api/events/:slug/leaderboard', 'GET /api/admin/players', 'GET /api/admin/players/:name', 'GET /api/admin/live/logs'] };
+  // CLEAR PLAYER DATA (test data): what the website keeps about Minecraft players. Returns what was removed.
+  function clearData(o) {
+    const out = {};
+    if (o.stats) { out.stats = Object.keys(mcs).length; for (const k of Object.keys(mcs)) delete mcs[k]; try { fs.writeFileSync(SFILE, '{}'); } catch {} }
+    if (o.gamelog) { out.gamelog = glog.length; glog.length = 0; try { fs.writeFileSync(GFILE, '[]'); } catch {} }
+    if (o.eventStats) { let n = 0; for (const r of D().registrations) if (r.stats) { delete r.stats; n++; } out.eventStats = n; }
+    if (o.reports) { out.reports = (L().reports || []).length; L().reports = []; }
+    if (o.moderation) { out.moderation = BANS().length + MUTES().length + WARNS().length + LOG().length + Object.keys(IPS()).length; L().bans = []; L().mutes = []; L().warns = []; L().modlog = []; L().ips = {}; }
+    store.save(); return out;
+  }
+  return { clearData, NO_LOG: ['POST /api/plugin/live', 'GET /api/admin/live', 'GET /api/events/:slug/leaderboard', 'GET /api/admin/players', 'GET /api/admin/players/:name', 'GET /api/admin/live/logs'] };
 };

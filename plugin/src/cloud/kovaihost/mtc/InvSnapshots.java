@@ -38,6 +38,11 @@ final class InvSnapshots implements Listener {
 
     InvSnapshots(MTCServerControl plugin) { this.plugin = plugin; this.dir = new File(plugin.getDataFolder(), "inventories"); }
 
+    /** delete every saved snapshot (website: CLEAR PLAYER DATA). Returns the player folders removed. */
+    int clearAll() throws java.io.IOException {
+        java.io.File[] ps = dir.listFiles(); int n = ps == null ? 0 : ps.length;
+        DriveBackup.deleteTree(dir.toPath()); lastHash.clear(); return n;
+    }
     private boolean on() { return plugin.getConfig().getBoolean("inventory.enabled", true); }
     private int keep() { return Math.max(5, plugin.getConfig().getInt("inventory.keep-per-player", 30)); }
 

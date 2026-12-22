@@ -230,5 +230,6 @@ module.exports = function install(x) {
     const c = addCommand({ type: 'invrestore', uuid, snap: s.id, name: `${pl.name}'s inventory from ${new Date(s.at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}`, by: String((u && (u.name || u.un)) || 'admin').replace(/§/g, '').slice(0, 40) });
     return { ok: true, command: c };
   });
-  return { onMessage, NO_LOG: ['POST /api/plugin/events', 'GET /api/admin/bridge', 'GET /api/admin/inventories'] };
+  function clearInventories() { const n = Object.keys(invData()).length; inv = {}; try { fs.writeFileSync(INV_FILE, '{}'); } catch {} return n; }
+  return { onMessage, clearInventories, NO_LOG: ['POST /api/plugin/events', 'GET /api/admin/bridge', 'GET /api/admin/inventories'] };
 };
