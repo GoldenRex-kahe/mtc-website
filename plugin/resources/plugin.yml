@@ -1,5 +1,5 @@
 name: MTCServerControl
-version: 1.8.1
+version: 1.8.2
 main: cloud.kovaihost.mtc.MTCServerControl
 api-version: '1.18'
 # loads before the worlds, so a restore from the website can swap the world folders first
@@ -17,6 +17,11 @@ commands:
     description: Tell the MTC staff about a player
     usage: /report <player> <what happened>
     permission: mtc.report
+  vanish:
+    description: Hide yourself from players (admins only)
+    usage: /vanish
+    aliases: [v]
+    permission: mtc.admin
   rec:
     description: Recording mode (a red REC mark next to your name in tab)
     usage: /rec

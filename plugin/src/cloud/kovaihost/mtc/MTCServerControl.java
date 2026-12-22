@@ -114,7 +114,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(bridge, this);
         getServer().getPluginManager().registerEvents(inv, this);
-        for (String c : new String[]{"mtcserver", "report", "rec"}) if (getCommand(c) != null) Objects.requireNonNull(getCommand(c)).setTabCompleter(this);
+        for (String c : new String[]{"mtcserver", "report", "rec", "vanish"}) if (getCommand(c) != null) Objects.requireNonNull(getCommand(c)).setTabCompleter(this);
         start();
         banner();
     }
@@ -332,6 +332,21 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         return p.isOp() || adminNames.contains(norm(p.getName()).replace(' ', '_')) ? ADMIN_TEAM : STAFF_TEAM;
     }
     String chatTag(Player p) { String t = staffTeam(p); return t == null ? null : t.equals(ADMIN_TEAM) ? ADMIN_TAG : STAFF_TAG; }
+    // ------------------------------------------------------------------ /vanish: staff hidden from players (and from the tab list)
+    private final Set<UUID> vanished = new HashSet<>();
+    private void hideVanishedFrom(Player viewer) {
+        if (viewer.hasPermission("mtc.admin")) return;
+        for (Player v : Bukkit.getOnlinePlayers()) if (vanished.contains(v.getUniqueId())) try { viewer.hidePlayer(this, v); } catch (Throwable ignored) {}
+    }
+    private void vanish(CommandSender s) {
+        if (!(s instanceof Player)) { s.sendMessage("Players only."); return; }
+        Player p = (Player) s; boolean on = vanished.add(p.getUniqueId()); if (!on) vanished.remove(p.getUniqueId());
+        for (Player o : Bukkit.getOnlinePlayers()) {
+            if (o == p || o.hasPermission("mtc.admin")) continue;
+            try { if (on) o.hidePlayer(this, p); else o.showPlayer(this, p); } catch (Throwable ignored) {}
+        }
+        p.sendMessage(P + (on ? ChatColor.GREEN + "Vanish on: " + ChatColor.GRAY + "players cannot see you or find you in tab. Other admins still can." : ChatColor.GRAY + "Vanish off. Everyone can see you."));
+    }
     /** The framed event header at the top of the tab list, and a footer with online / staff / your ping / your team. */
     private void updateTab() {
         boolean on = getConfig().getBoolean("teams.tab-header", true) && !tabHeader.isEmpty();
@@ -347,14 +362,16 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 if (f.length() > 0) f.append('\n');
                 f.append(line.replace("{online}", String.valueOf(online)).replace("{staff}", String.valueOf(staff)).replace("{ping}", String.valueOf(ping)).replace("{team}", tag != null ? ChatColor.GRAY + "Role: " + tag.trim() : ChatColor.GRAY + "Team: " + ChatColor.WHITE + who).replace("{player}", p.getName()));
             }
+            if (f.length() > 0) f.append('\n');
+            f.append(ChatColor.GRAY + "India time: " + ChatColor.WHITE + CLOCK.format(Instant.now()));
             p.setPlayerListHeaderFooter(tabHeader, f.toString());
         } catch (Throwable ignored) {}
     }
 
     @EventHandler
-    public void onJoin(PlayerJoinEvent e) { placeInTeam(e.getPlayer()); Bukkit.getScheduler().runTask(this, this::updateTab); }
+    public void onJoin(PlayerJoinEvent e) { placeInTeam(e.getPlayer()); hideVanishedFrom(e.getPlayer()); Bukkit.getScheduler().runTask(this, this::updateTab); }
     @EventHandler
-    public void onQuit(PlayerQuitEvent e) { Bukkit.getScheduler().runTask(this, this::updateTab); }
+    public void onQuit(PlayerQuitEvent e) { vanished.remove(e.getPlayer().getUniqueId()); Bukkit.getScheduler().runTask(this, this::updateTab); }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onChat(AsyncPlayerChatEvent e) {
@@ -644,6 +661,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     @Override
     public boolean onCommand(CommandSender s, Command cmd, String label, String[] args) {
         if (cmd.getName().equalsIgnoreCase("report")) { live.report(s, args); return true; }
+        if (cmd.getName().equalsIgnoreCase("vanish")) { vanish(s); return true; }
         if (cmd.getName().equalsIgnoreCase("rec")) { live.recording(s); return true; }
         String sub = args.length > 0 ? args[0].toLowerCase(Locale.ROOT) : "status";
         switch (sub) {
@@ -702,7 +720,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         String c = cmd.getName().toLowerCase(Locale.ROOT), last = args.length == 0 ? "" : args[args.length - 1].toLowerCase(Locale.ROOT);
         if (c.equals("report")) {   // /report <player> <what happened>: online players (not yourself), then nothing
             if (args.length == 1) for (Player p : Bukkit.getOnlinePlayers()) if (p != s) opts.add(p.getName());
-        } else if (c.equals("rec")) {
+        } else if (c.equals("rec") || c.equals("vanish")) {
             return out;
         } else if (args.length == 1) opts.addAll(Arrays.asList("status", "refresh", "reload", "backup", "inv", "spot"));
         else if (args.length == 2 && args[0].equalsIgnoreCase("backup")) opts.addAll(Arrays.asList("now", "link", "unlink", "status"));
