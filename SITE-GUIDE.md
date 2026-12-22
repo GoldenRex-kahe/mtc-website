@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-22 (plugin 1.8.0)
+Last updated: 2026-12-22 (plugin 1.8.1)
 
 ---
 
@@ -228,6 +228,10 @@ is git-ignored). Never post test messages to the real Discord.
 ---
 
 ## Change log (newest first)
+
+- **2026-12-22** — Plugin 1.8.1: frozen players (paused / held / countdown / frozen one by one) are not collidable, so
+  they do not push each other off a small map or take entity cramming damage, and take no damage at all while frozen.
+  Collision comes back when they can move (only for players the plugin changed).
 
 - **2026-12-22** — Plugin 1.8.0: event phase (running / paused / waiting / countdown + seconds left) sent with every
   live report and shown as a banner on Admin → MC Server → Event controls; buttons for the current phase are greyed.

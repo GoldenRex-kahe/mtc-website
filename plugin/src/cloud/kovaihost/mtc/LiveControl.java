@@ -49,6 +49,7 @@ final class LiveControl implements Listener {
     private final Set<String> done = Collections.synchronizedSet(new LinkedHashSet<>());
     final Set<UUID> frozen = ConcurrentHashMap.newKeySet(), rec = ConcurrentHashMap.newKeySet();
     volatile boolean frozenAll;
+    private final Set<UUID> noPush = ConcurrentHashMap.newKeySet();   // players we made non-collidable while frozen
     // the event's phase, shown on the website: running, paused, waiting (held for the start) or countdown (cdLeft seconds)
     volatile String phase = "running", phaseText = ""; volatile int cdLeft; volatile long phaseSince = System.currentTimeMillis();
     private org.bukkit.scheduler.BukkitTask cdTask;
@@ -93,6 +94,8 @@ final class LiveControl implements Listener {
     // ------------------------------------------------------------------ every 2 seconds (main thread: read the world, then send off-thread)
     void tick() {
         ticks++;
+        // frozen players (paused / held / countdown / one by one) do not push each other: no collision, so no entity cramming
+        for (Player p : Bukkit.getOnlinePlayers()) { boolean f = isFrozen(p); try { if (f && p.isCollidable()) { p.setCollidable(false); noPush.add(p.getUniqueId()); } else if (!f && noPush.remove(p.getUniqueId())) p.setCollidable(true); } catch (Throwable ignored) {} }
         JsonObject body = new JsonObject();
         if (ticks % 2 == 0) body.add("players", players());
         body.add("event", phaseJson());
@@ -332,6 +335,14 @@ final class LiveControl implements Listener {
 
     // ------------------------------------------------------------------ freeze, bans, mutes
     boolean isFrozen(Player p) { return frozen.contains(p.getUniqueId()) || (frozenAll && !plugin.bypass(p)); }
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
+    public void onFrozenDamage(org.bukkit.event.entity.EntityDamageEvent e) {
+        if (!(e.getEntity() instanceof Player)) return;
+        Player p = (Player) e.getEntity();
+        if (!isFrozen(p)) return;
+        try { if (p.isCollidable()) { p.setCollidable(false); noPush.add(p.getUniqueId()); } } catch (Throwable ignored) {}
+        e.setCancelled(true);   // a frozen player cannot dodge: no cramming, suffocation, fall, mob or player damage until they can move
+    }
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onMove(PlayerMoveEvent e) {
         if (!isFrozen(e.getPlayer()) || e.getTo() == null) return;
