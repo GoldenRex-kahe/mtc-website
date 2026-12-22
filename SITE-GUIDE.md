@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-21 (plugin 1.7.7)
+Last updated: 2026-12-22 (plugin 1.7.8)
 
 ---
 
@@ -228,6 +228,10 @@ is git-ignored). Never post test messages to the real Discord.
 ---
 
 ## Change log (newest first)
+
+- **2026-12-22** — Plugin 1.7.8: every death records server health (TPS 1/5/15 min, MSPT, the player's ping, RAM,
+  loaded chunks). The Discord death log shows a "Server health" field and marks "possible lag death" when TPS < 15,
+  MSPT > 60 or ping > 400 (yellow from TPS < 18.5, MSPT > 45, ping > 200). Saved on the inventory snapshot too.
 
 - **2026-12-21** — Plugin 1.7.7: server slots follow the website (`slots` in `/api/plugin/state` = registrations not
   rejected/cancelled + extra names + staff; config `auto-slots: false` to turn off). The server list hover shows

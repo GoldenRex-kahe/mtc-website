@@ -46,6 +46,17 @@ final class InvSnapshots implements Listener {
     public void onDeath(PlayerDeathEvent e) { if (on()) save(e.getEntity(), "death", e.getDeathMessage(), deathInfo(e)); }
 
     /** for the website's death log: what killed them, with what, where */
+    /** server health at the moment of a death, so staff can tell a lag death: TPS (1/5/15 min), MSPT, the player's ping, memory, chunks */
+    static void lagInfo(JsonObject o, Player p) {
+        try { double[] t = (double[]) Bukkit.class.getMethod("getTPS").invoke(null);   // Paper
+            if (t != null && t.length >= 3) { o.addProperty("tps1", Math.min(20, Math.round(t[0] * 10) / 10.0)); o.addProperty("tps5", Math.min(20, Math.round(t[1] * 10) / 10.0)); o.addProperty("tps15", Math.min(20, Math.round(t[2] * 10) / 10.0)); }
+        } catch (Throwable ignored) {}
+        try { double ms = (double) Bukkit.class.getMethod("getAverageTickTime").invoke(null); o.addProperty("mspt", Math.round(ms * 10) / 10.0); } catch (Throwable ignored) {}   // Paper
+        try { o.addProperty("ping", p.getPing()); } catch (Throwable ignored) {}
+        Runtime r = Runtime.getRuntime(); long used = (r.totalMemory() - r.freeMemory()) >> 20;
+        o.addProperty("memUsed", used); o.addProperty("memMax", r.maxMemory() >> 20);
+        try { int ch = 0; for (org.bukkit.World w : Bukkit.getWorlds()) ch += w.getLoadedChunks().length; o.addProperty("chunks", ch); } catch (Throwable ignored) {}
+    }
     private static JsonObject deathInfo(PlayerDeathEvent e) {
         JsonObject o = new JsonObject(); Player p = e.getEntity();
         try {
@@ -68,6 +79,7 @@ final class InvSnapshots implements Listener {
             if (l.getWorld() != null) { o.addProperty("dim", l.getWorld().getEnvironment().name()); try { o.addProperty("biome", l.getBlock().getBiome().toString()); } catch (Throwable ignored) {} }
             o.addProperty("keepInv", e.getKeepInventory()); o.addProperty("drops", e.getDrops().size()); o.addProperty("droppedXp", e.getDroppedExp());
             o.addProperty("online", Bukkit.getOnlinePlayers().size());
+            lagInfo(o, p);
         } catch (Throwable ignored) { /* details are extra: never break the snapshot */ }
         return o;
     }

@@ -75,7 +75,8 @@ module.exports = function install(x) {
     p.name = clean(e.p).slice(0, 32) || p.name; p.at = new Date().toISOString();
     if (p.snaps.some(s => s.id === e.id)) return;
     p.snaps.unshift({ id: String(e.id).slice(0, 60), reason: String(e.reason || '').slice(0, 20), at: new Date(+e.at || Date.now()).toISOString(), items: +e.items || 0,
-      summary: clean(e.summary).slice(0, 300), loc: clean(e.loc).slice(0, 80), msg: clean(e.msg).slice(0, 200), xp: +e.xp || 0 , ...(detailOf(e) ? { detail: detailOf(e) } : {}) });
+      summary: clean(e.summary).slice(0, 300), loc: clean(e.loc).slice(0, 80), msg: clean(e.msg).slice(0, 200), xp: +e.xp || 0 ,
+      ...(e.tps1 !== undefined || e.mspt !== undefined ? { tps: +e.tps1 || 0, mspt: +e.mspt || 0, ping: +e.ping || 0 } : {}), ...(detailOf(e) ? { detail: detailOf(e) } : {}) });
     p.snaps = p.snaps.slice(0, 25);
     if (e.reason === 'death') deathLog(e, p.name);
     const names = Object.keys(all); if (names.length > 500) { names.sort((a, b) => String(all[a].at).localeCompare(String(all[b].at))); for (const k of names.slice(0, names.length - 500)) delete all[k]; }
@@ -100,6 +101,26 @@ module.exports = function install(x) {
     if (!det.items.length && !det.armor.length) out.push({ name: `🎒 Items ${head}`, value: 'Nothing', inline: false });
     return out;
   }
+  // server health when they died: low TPS / high MSPT / high ping means the death may be the server's fault
+  function lagOf(e) {
+    const n = v => (v === undefined || v === null || v === '' ? null : +v);
+    const tps = n(e.tps1), mspt = n(e.mspt), ping = n(e.ping);
+    const bad = (tps !== null && tps < 15) || (mspt !== null && mspt > 60) || (ping !== null && ping > 400);
+    const warn = !bad && ((tps !== null && tps < 18.5) || (mspt !== null && mspt > 45) || (ping !== null && ping > 200));
+    return { tps, mspt, ping, bad, warn, any: tps !== null || mspt !== null || ping !== null };
+  }
+  function lagField(e) {
+    const l = lagOf(e); if (!l.any) return null;
+    const dot = (v, good, ok) => (v === null ? '' : good(v) ? '🟢' : ok(v) ? '🟡' : '🔴');
+    const lines = [
+      l.tps !== null && `${dot(l.tps, v => v >= 18.5, v => v >= 15)} **TPS** ${l.tps}${e.tps5 !== undefined ? ` · 5m ${e.tps5} · 15m ${e.tps15}` : ''}`,
+      l.mspt !== null && `${dot(l.mspt, v => v <= 45, v => v <= 60)} **MSPT** ${l.mspt} ms`,
+      l.ping !== null && `${dot(l.ping, v => v <= 200, v => v <= 400)} **Ping** ${l.ping} ms`,
+      e.memMax ? `💾 RAM ${e.memUsed}/${e.memMax} MB${e.chunks ? ` · ${e.chunks} chunks loaded` : ''}` : '',
+      l.bad ? '⚠️ **Server or connection was lagging: this death may be lag.**' : l.warn ? 'Some lag at the time.' : 'No lag at the time.',
+    ].filter(Boolean);
+    return { name: '🖥 Server health', value: lines.join('\n').slice(0, 1024), inline: false };
+  }
   function deathLog(e, name) {
     const ch = BR().deathChannel; if (!ch) return;
     const [x, y, z] = String(e.loc || '').split(' ').slice(1), world = String(e.loc || '').split(' ')[0] || '';
@@ -114,9 +135,11 @@ module.exports = function install(x) {
       ...invFields(e),
       { name: '✨ XP', value: `Level ${+e.xp || 0}${e.droppedXp ? ` · ${e.droppedXp} XP dropped` : ''}`, inline: true },
       e.online ? { name: '👥 Online', value: String(e.online), inline: true } : null,
+      lagField(e),
       x !== undefined ? { name: '🧭 Teleport there', value: `\`/execute in ${dim[1]} run tp @s ${x} ${y} ${z}\``, inline: false } : null,
     ].filter(Boolean);
-    const embed = { author: { name: `☠ ${clean(name)} died`, icon_url: head(name, e.uuid) }, description: clean(e.msg) ? `*${clean(e.msg)}*` : '', color: 0x8b1a1a, fields,
+    const lag = lagOf(e);
+    const embed = { author: { name: `☠ ${clean(name)} died${lag.bad ? ' · ⚠️ possible lag death' : ''}`, icon_url: head(name, e.uuid) }, description: clean(e.msg) ? `*${clean(e.msg)}*` : '', color: 0x8b1a1a, fields,
       thumbnail: { url: head(name, e.uuid) }, footer: { text: `Snapshot ${String(e.id).slice(0, 40)} · Give the items back in Admin → MC Server → Player inventories` }, timestamp: new Date(at * 1000).toISOString() };
     discord.send(ch, { embeds: [embed], allowed_mentions: { parse: [] },
       components: [{ type: 1, components: [{ type: 2, style: 5, label: 'Give items back', emoji: { name: '🎒' }, url: cfg.publicUrl + '/admin#server' }] }] })
