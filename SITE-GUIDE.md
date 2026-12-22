@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-22 (plugin 1.7.9)
+Last updated: 2026-12-22 (plugin 1.8.0)
 
 ---
 
@@ -228,6 +228,11 @@ is git-ignored). Never post test messages to the real Discord.
 ---
 
 ## Change log (newest first)
+
+- **2026-12-22** — Plugin 1.8.0: event phase (running / paused / waiting / countdown + seconds left) sent with every
+  live report and shown as a banner on Admin → MC Server → Event controls; buttons for the current phase are greyed.
+  New HOLD FOR START (`hold`): everyone (not staff) frozen until START COUNTDOWN. Players who join while paused /
+  held / counting down are frozen and told why. Paused / held survives a restart (`event-phase.txt`).
 
 - **2026-12-22** — Admin → MC Server → Players: CLEAR PLAYER DATA (type CLEAR; ticks for players list/stats
   `mcstats.json`, inventories `inventories.json`, game log, event stats on registrations, reports, moderation [off by

@@ -49,6 +49,35 @@ final class LiveControl implements Listener {
     private final Set<String> done = Collections.synchronizedSet(new LinkedHashSet<>());
     final Set<UUID> frozen = ConcurrentHashMap.newKeySet(), rec = ConcurrentHashMap.newKeySet();
     volatile boolean frozenAll;
+    // the event's phase, shown on the website: running, paused, waiting (held for the start) or countdown (cdLeft seconds)
+    volatile String phase = "running", phaseText = ""; volatile int cdLeft; volatile long phaseSince = System.currentTimeMillis();
+    private org.bukkit.scheduler.BukkitTask cdTask;
+    private File phaseFile() { return new File(plugin.getDataFolder(), "event-phase.txt"); }
+    void setPhase(String ph, String text) {
+        phase = ph; phaseText = text == null ? "" : text; phaseSince = System.currentTimeMillis();
+        try { if ("paused".equals(ph) || "waiting".equals(ph)) Files.write(phaseFile().toPath(), (ph + "\n" + phaseText).getBytes(StandardCharsets.UTF_8)); else Files.deleteIfExists(phaseFile().toPath()); } catch (Exception ignored) {}
+    }
+    /** after a restart: a paused / held event stays frozen */
+    void loadPhase() {
+        try { if (!phaseFile().exists()) return; List<String> l = Files.readAllLines(phaseFile().toPath(), StandardCharsets.UTF_8);
+            if (l.isEmpty()) return; phase = l.get(0).trim(); phaseText = l.size() > 1 ? l.get(1) : ""; frozenAll = true;
+            plugin.getLogger().info("The event is still " + ("waiting".equals(phase) ? "held for the start" : "paused") + " (from before the restart): players stay frozen.");
+        } catch (Exception ignored) {}
+    }
+    private JsonObject phaseJson() { JsonObject o = new JsonObject(); o.addProperty("phase", phase); o.addProperty("text", ChatColor.stripColor(color(phaseText))); o.addProperty("left", cdLeft); o.addProperty("since", phaseSince); return o; }
+    /** someone joins while the event is paused, held or counting down: tell them why they cannot move */
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onJoinPhase(PlayerJoinEvent e) {
+        if (!frozenAll || plugin.bypass(e.getPlayer())) return;
+        Player p = e.getPlayer();
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!p.isOnline() || !frozenAll) return;
+            String head = "paused".equals(phase) ? ChatColor.GOLD + "" + ChatColor.BOLD + "PAUSED" : "waiting".equals(phase) ? ChatColor.YELLOW + "" + ChatColor.BOLD + "GET READY" : ChatColor.GOLD + "" + ChatColor.BOLD + "STARTING";
+            String sub = !phaseText.isEmpty() ? color(phaseText) : "paused".equals(phase) ? "The staff paused the event" : "waiting".equals(phase) ? "The event starts soon. Wait for the countdown" : "Countdown running";
+            p.sendTitle(head, ChatColor.GRAY + ChatColor.stripColor(sub), 5, 80, 10);
+            p.sendMessage(MTCServerControl.P + ChatColor.GOLD + ("paused".equals(phase) ? "The event is paused. " : "waiting".equals(phase) ? "The event has not started yet. " : "The countdown is running. ") + ChatColor.GRAY + "You can move when it goes on.");
+        }, 40L);
+    }
     private volatile Map<String, String[]> bans = new HashMap<>(), mutes = new HashMap<>(), ipBans = new HashMap<>();   // name / uuid / ip -> [until, reason]
     private volatile String appeal = "Ask an admin in the MTC Discord.";
     private volatile String listsV = "", updateDone = "";
@@ -66,6 +95,7 @@ final class LiveControl implements Listener {
         ticks++;
         JsonObject body = new JsonObject();
         if (ticks % 2 == 0) body.add("players", players());
+        body.add("event", phaseJson());
         if (ticks % 5 == 1) body.add("perf", perf());
         if (ticks % 30 == 3) body.add("stats", stats(ticks % 150 == 3));   // Minecraft statistics of everyone online, every minute (per block / item / mob every 5 minutes)
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> send(body));
@@ -200,16 +230,18 @@ final class LiveControl implements Listener {
                 case "kick": { Player p = need(g); p.kickPlayer(color(str(g, "reason").isEmpty() ? "&cYou were kicked by the staff." : str(g, "reason"))); msg = "Kicked " + p.getName() + "."; break; }
                 case "freeze": { Player p = need(g); boolean on = !g.has("on") || g.get("on").getAsBoolean(); if (on) frozen.add(p.getUniqueId()); else frozen.remove(p.getUniqueId());
                     p.sendTitle(on ? ChatColor.AQUA + "" + ChatColor.BOLD + "FROZEN" : ChatColor.GREEN + "" + ChatColor.BOLD + "YOU CAN MOVE", on ? ChatColor.GRAY + "Wait for the staff" : "", 5, 50, 10); msg = (on ? "Froze " : "Unfroze ") + p.getName() + "."; break; }
-                case "unfreezeall": frozen.clear(); frozenAll = false; msg = "Everyone can move."; break;
+                case "unfreezeall": frozen.clear(); frozenAll = false; if (cdTask != null) cdTask.cancel(); setPhase("running", ""); msg = "Everyone can move."; break;
                 case "tpspawn": { int n = 0; for (Player p : targets(g)) { World w = Bukkit.getWorlds().get(0); p.teleport(w.getSpawnLocation()); n++; } msg = "Sent " + n + " to spawn."; break; }
                 case "tpto": { Player p = need(g); Location l = loc(str(g, "loc")); if (l == null) throw new Exception("bad place"); p.teleport(l); msg = "Teleported " + p.getName() + "."; break; }
                 case "gm": { GameMode m = GameMode.valueOf(str(g, "mode").toUpperCase(Locale.ROOT)); int n = 0; for (Player p : targets(g)) { p.setGameMode(m); n++; } msg = n + " player(s) to " + m.name().toLowerCase(Locale.ROOT) + "."; break; }
                 case "heal": { int n = 0; for (Player p : targets(g)) { try { p.setHealth(Objects.requireNonNull(p.getAttribute(org.bukkit.attribute.Attribute.GENERIC_MAX_HEALTH)).getValue()); } catch (Throwable t) { p.setHealth(20); } p.setFoodLevel(20); p.setFireTicks(0); n++; } msg = "Healed " + n + "."; break; }
                 case "msg": { Player p = need(g); p.sendMessage(MTCServerControl.P + ChatColor.YELLOW + "Staff (" + by.replaceAll(" \\(scheduled\\)", "") + "): " + ChatColor.WHITE + color(str(g, "text"))); msg = "Sent."; break; }
                 case "countdown": countdown(Math.max(3, Math.min(60, g.has("seconds") ? g.get("seconds").getAsInt() : 10)), str(g, "title")); msg = "Countdown started."; break;
-                case "pause": frozenAll = true; for (Player p : Bukkit.getOnlinePlayers()) { p.sendTitle(ChatColor.GOLD + "" + ChatColor.BOLD + "PAUSED", ChatColor.GRAY + (str(g, "text").isEmpty() ? "The staff paused the event" : color(str(g, "text"))), 5, 80, 10); ding(p, 0.8f); }
+                case "hold": frozenAll = true; if (cdTask != null) cdTask.cancel(); setPhase("waiting", str(g, "text")); for (Player p : Bukkit.getOnlinePlayers()) if (!plugin.bypass(p)) { p.sendTitle(ChatColor.YELLOW + "" + ChatColor.BOLD + "GET READY", ChatColor.GRAY + (str(g, "text").isEmpty() ? "The event starts soon" : ChatColor.stripColor(color(str(g, "text")))), 5, 80, 10); ding(p, 1f); }
+                    Bukkit.broadcastMessage(MTCServerControl.P + ChatColor.YELLOW + "The event starts soon. " + ChatColor.GRAY + "Everyone waits here until the countdown."); msg = "Held: everyone (not staff, also new players) is frozen until the countdown."; break;
+                case "pause": frozenAll = true; if (cdTask != null) cdTask.cancel(); setPhase("paused", str(g, "text")); for (Player p : Bukkit.getOnlinePlayers()) { p.sendTitle(ChatColor.GOLD + "" + ChatColor.BOLD + "PAUSED", ChatColor.GRAY + (str(g, "text").isEmpty() ? "The staff paused the event" : color(str(g, "text"))), 5, 80, 10); ding(p, 0.8f); }
                     Bukkit.broadcastMessage(MTCServerControl.P + ChatColor.GOLD + "The event is paused. " + ChatColor.GRAY + "Nobody can move until it goes on."); msg = "Paused: everyone (not staff) is frozen."; break;
-                case "resume": frozenAll = false; for (Player p : Bukkit.getOnlinePlayers()) { p.sendTitle(ChatColor.GREEN + "" + ChatColor.BOLD + "GO!", "", 0, 30, 10); ding(p, 1.6f); }
+                case "resume": frozenAll = false; if (cdTask != null) cdTask.cancel(); setPhase("running", ""); for (Player p : Bukkit.getOnlinePlayers()) { p.sendTitle(ChatColor.GREEN + "" + ChatColor.BOLD + "GO!", "", 0, 30, 10); ding(p, 1.6f); }
                     Bukkit.broadcastMessage(MTCServerControl.P + ChatColor.GREEN + "The event goes on!"); msg = "Resumed."; break;
                 case "rule": msg = rule(str(g, "rule"), str(g, "value")); break;
                 case "time": { String v = str(g, "value"); long t = v.equals("day") ? 1000 : v.equals("noon") ? 6000 : v.equals("night") ? 13000 : v.equals("midnight") ? 18000 : Long.parseLong(v);
@@ -280,20 +312,20 @@ final class LiveControl implements Listener {
         for (Player p : Bukkit.getOnlinePlayers()) ding(p, 1.2f);
     }
     private void countdown(int secs, String title) {
-        frozenAll = true;
+        frozenAll = true; if (cdTask != null) cdTask.cancel(); setPhase("countdown", title); cdLeft = secs;
         String t = title.isEmpty() ? "The event starts in" : color(title);
-        new org.bukkit.scheduler.BukkitRunnable() {
+        org.bukkit.scheduler.BukkitRunnable r = new org.bukkit.scheduler.BukkitRunnable() {
             int left = secs;
             @Override public void run() {
                 if (left <= 0) {
-                    frozenAll = false; frozen.clear();
+                    frozenAll = false; frozen.clear(); cdLeft = 0; setPhase("running", "");
                     for (Player p : Bukkit.getOnlinePlayers()) { p.sendTitle(ChatColor.GREEN + "" + ChatColor.BOLD + "GO!", ChatColor.YELLOW + "Good luck!", 0, 40, 10); ding(p, 2f); }
                     Bukkit.broadcastMessage(MTCServerControl.P + ChatColor.GREEN + "" + ChatColor.BOLD + "GO!"); cancel(); return;
                 }
                 for (Player p : Bukkit.getOnlinePlayers()) { p.sendTitle((left <= 3 ? ChatColor.RED : ChatColor.GOLD) + "" + ChatColor.BOLD + left, ChatColor.GRAY + ChatColor.stripColor(t), 0, 22, 2); ding(p, 0.6f + (secs - left) * 0.08f); }
-                left--;
+                left--; cdLeft = left;
             }
-        }.runTaskTimer(plugin, 0L, 20L);
+        }; cdTask = r.runTaskTimer(plugin, 0L, 20L);
     }
     private static void ding(Player p, float pitch) { try { p.playSound(p.getLocation(), Sound.valueOf("BLOCK_NOTE_BLOCK_PLING"), 1f, pitch); } catch (Throwable ignored) {} }
     private static String color(String s) { return ChatColor.translateAlternateColorCodes('&', s == null ? "" : s); }

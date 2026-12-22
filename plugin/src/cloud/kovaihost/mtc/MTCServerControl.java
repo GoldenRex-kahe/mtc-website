@@ -108,7 +108,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         backup.applyPendingRestore();   // a restore asked for on the website: swap the worlds now, before Minecraft loads them (load: STARTUP)
         loadWhitelistCache();           // so the whitelist works from the first second, even before the website answers
         bridge = new ChatBridge(this); inv = new InvSnapshots(this); live = new LiveControl(this);
-        getServer().getPluginManager().registerEvents(live, this);
+        getServer().getPluginManager().registerEvents(live, this); live.loadPhase();
         gamelog = new GameLog(this); getServer().getPluginManager().registerEvents(gamelog, this);
         combat = new CombatLog(this); getServer().getPluginManager().registerEvents(combat, this);
         getServer().getPluginManager().registerEvents(this, this);

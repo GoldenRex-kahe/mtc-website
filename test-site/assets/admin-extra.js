@@ -1091,10 +1091,10 @@
           <input type="datetime-local" id="lv_at" aria-label="When" style="flex:1 1 420px;max-width:560px;min-width:280px"></div>
         <p class="soft small" style="margin:6px 0 0">Every button on this page (countdown, game rules, border, broadcasts...) happens right now, or at the time you pick here.</p>
         <div id="lv_sched" style="margin-top:8px"></div></div>
-      <div class="card"><h2>EVENT CONTROLS</h2><p class="soft small" id="lv_ev"></p>
+      <div class="card"><h2>EVENT CONTROLS</h2><p class="soft small" id="lv_ev"></p><div id="lv_phase"></div>
         <div class="row" style="align-items:center;gap:8px"><input type="number" id="lv_cd" value="10" min="3" max="60" style="width:80px" aria-label="Seconds"> seconds <input type="text" id="lv_cdt" placeholder="The event starts in" maxlength="60" style="max-width:260px"><button class="btn green" data-do="countdown">START COUNTDOWN</button></div>
-        <p class="soft small">Everyone (not staff) is frozen during the countdown, then GO!</p>
-        <div class="lv-btns"><button class="btn sm" data-do="pause">PAUSE EVENT</button><button class="btn green sm" data-do="resume">RESUME</button><button class="btn grey sm" data-do="tpall">TELEPORT ALL TO "all" SPOT</button><button class="btn grey sm" data-do="tpteams">TELEPORT EACH TEAM TO ITS SPOT</button></div>
+        <p class="soft small">Everyone (not staff) is frozen during the countdown, then GO! To start the event: press HOLD FOR START while players gather (everyone, also players who join later, waits frozen), then START COUNTDOWN.</p>
+        <div class="lv-btns"><button class="btn grey sm" data-do="hold" title="Freeze everyone (not staff), also players who join, until you start the countdown">⏳ HOLD FOR START</button><button class="btn sm" data-do="pause">PAUSE EVENT</button><button class="btn green sm" data-do="resume">RESUME</button><button class="btn grey sm" data-do="tpall">TELEPORT ALL TO "all" SPOT</button><button class="btn grey sm" data-do="tpteams">TELEPORT EACH TEAM TO ITS SPOT</button></div>
         <div id="lv_spots"></div></div>
       <div class="card lv-half"><h2>GAME RULES</h2><div class="lv-rules">
           <b>PvP</b><div class="lv-seg"><button class="btn green sm" data-rule="pvp:true">ON</button><button class="btn grey sm" data-rule="pvp:false">OFF</button></div>
@@ -1184,6 +1184,17 @@
               <option value="${pl.gm === 'SPECTATOR' ? 'survival' : 'spectator'}">${pl.gm === 'SPECTATOR' ? 'Back to survival' : 'Spectator mode'}</option><option value="warn">Warn</option><option value="kick">Kick</option><option value="${pl.muted ? 'unmute' : 'mute'}">${pl.muted ? 'Unmute' : 'Mute'}</option><option value="ban">Ban</option></select></div></div>`).join('') : '<p class="soft">Nobody online.</p>';
       { const pb = q('#lv_players'); if (pb._html !== plHtml && !pb.contains(document.activeElement)) { pb.innerHTML = plHtml; pb._html = plHtml; } }
       const sp = d.event ? Object.entries(d.event.spots || {}) : [];
+      { const ph = d.phase, ago = t => { const m = Math.max(0, Math.round((Date.now() - t) / 60000)); return m < 1 ? 'just now' : m < 60 ? m + ' min ago' : Math.floor(m / 60) + ' h ' + (m % 60) + ' min ago'; };
+        const P = !d.connected ? ['#555555', '⚫', 'SERVER NOT CONNECTED', 'The controls work once the Minecraft server is running with the plugin.']
+          : !ph ? ['#555555', '⚫', 'STATE UNKNOWN', 'Update the plugin to 1.8.0 to see the event state here.']
+          : ph.phase === 'paused' ? ['#c7922b', '⏸', 'EVENT PAUSED', 'Everyone (not staff) is frozen, also players who join. Press RESUME to go on.' + (ph.since ? ' Paused ' + ago(ph.since) + '.' : '')]
+          : ph.phase === 'waiting' ? ['#3a78b8', '⏳', 'WAITING FOR THE START', 'Everyone (not staff) waits frozen, also players who join. Press START COUNTDOWN to begin.' + (ph.since ? ' Held since ' + ago(ph.since) + '.' : '')]
+          : ph.phase === 'countdown' ? ['#F7931E', '⏱', 'COUNTDOWN: ' + ph.left + 's', 'Everyone is frozen until GO.']
+          : ['#4c9a2a', '▶', 'EVENT RUNNING', 'Players can move.'];
+        const html = `<div style="display:flex;gap:12px;align-items:center;margin:4px 0 14px;padding:12px 14px;border:3px solid #000;background:${P[0]}22;box-shadow:inset 4px 0 0 ${P[0]}"><span style="font-size:22px">${P[1]}</span><div><div style="font:12px 'Press Start 2P',monospace;color:${P[0] === '#555555' ? '#B3A18B' : P[0]}">${P[2]}</div><div class="small soft" style="margin-top:4px">${esc(P[3])}${ph && ph.text && ph.phase !== 'running' ? ' · “' + esc(ph.text) + '”' : ''}</div></div></div>`;
+        const pe = q('#lv_phase'); if (pe._h !== html) { pe.innerHTML = html; pe._h = html; }
+        box.querySelectorAll('[data-do=pause],[data-do=hold]').forEach(b => b.disabled = !!ph && ph.phase === b.dataset.do.replace('hold', 'waiting').replace('pause', 'paused'));
+        const rb = box.querySelector('[data-do=resume]'); if (rb) rb.disabled = !!ph && ph.phase === 'running'; }
       q('#lv_ev').innerHTML = d.event ? `Event: <b>${esc(d.event.title)}</b> (${esc(d.event.status)})` : 'No live event.';
       q('#lv_spots').innerHTML = `<p class="small"><b>Teleport spots</b> <span class="soft">— stand on a spot in game and type <code>/mtcserver spot all</code> or <code>/mtcserver spot &lt;team name&gt;</code></span></p>${sp.map(([k, v]) => `<div class="row" style="gap:6px;align-items:center"><span style="flex:1"><b>${esc(k)}</b> <span class="soft small">${esc(v)}</span></span><button class="btn grey sm" data-spdel="${esc(k)}">REMOVE</button></div>`).join('') || '<p class="soft small">None yet.</p>'}`;
       q('#lv_sched').innerHTML = d.schedule.length ? '<b class="small">Scheduled</b>' + d.schedule.map(s => `<div class="row" style="gap:6px;align-items:center;padding:4px 0"><span style="flex:1"><b>${esc(tl(s.at))}</b> · ${esc(s.label)} <span class="soft small">by ${esc(s.by)}</span></span><button class="btn grey sm" data-scdel="${esc(s.id)}">CANCEL</button></div>`).join('') : '<p class="soft small">Nothing scheduled.</p>';
@@ -1210,6 +1221,7 @@
       const ds = b.dataset;
       if (ds.all) { const [t, m] = ds.all.split(':'); if (t === 'unfreezeall') return go('unfreezeall', {}, 'Unfreeze everyone'); return go(t, { name: '*', mode: m }, { tpspawn: 'Everyone to spawn', heal: 'Heal everyone', gm: 'Everyone survival' }[t]); }
       if (ds.do === 'countdown') return go('countdown', { seconds: +q('#lv_cd').value || 10, title: q('#lv_cdt').value }, 'Countdown ' + (+q('#lv_cd').value || 10) + 's');
+      if (ds.do === 'hold') return go('hold', {}, 'Hold for the start');
       if (ds.do === 'pause') return go('pause', {}, 'Pause the event');
       if (ds.do === 'resume') return go('resume', {}, 'Resume the event');
       if (ds.do === 'tpall') { if (confirm('Teleport every player (not staff) to the "all" spot?')) go('tpall', {}, 'Teleport all to the spot'); return; }

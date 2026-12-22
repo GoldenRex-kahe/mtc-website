@@ -204,6 +204,7 @@ module.exports = function install(x) {
           dirty = true; }
       }
     }
+    if (b.event && typeof b.event === 'object') live.phase = { phase: ['running', 'paused', 'waiting', 'countdown'].includes(b.event.phase) ? b.event.phase : 'running', text: clean(b.event.text).slice(0, 80), left: +b.event.left || 0, since: +b.event.since || 0 };
     if (b.perf && typeof b.perf === 'object') {
       live.perf = { tps: +b.perf.tps || 0, mspt: +b.perf.mspt || 0, ram: +b.perf.ram || 0, ramMax: +b.perf.ramMax || 0, ents: +b.perf.ents || 0, chunks: +b.perf.chunks || 0, online: live.players.length, v: clean(b.perf.v).slice(0, 20) };
       if (t - lastHist > 30e3) { lastHist = t; live.history.push({ t, tps: live.perf.tps, ram: live.perf.ram, ramMax: live.perf.ramMax, online: live.players.length }); if (live.history.length > 1440) live.history.splice(0, live.history.length - 1440); }
@@ -255,14 +256,14 @@ module.exports = function install(x) {
     const e = liveEvent(), connected = Date.now() - live.at < 15e3, j = jarNow(), seen = pluginSeen();
     const m = regsByName(e);
     return { connected, at: live.at ? new Date(live.at).toISOString() : '', players: connected ? live.players.map(pl => { const r = m.get(low(pl.n)); return { ...pl, registered: !!r, regTeam: r ? r.team || '' : '' }; }) : [],
-      perf: connected ? live.perf : null, history: live.history.slice(-720), console: url.searchParams.get('console') === '1' ? live.console.slice(-250) : undefined,
+      perf: connected ? live.perf : null, phase: connected ? live.phase || null : null, history: live.history.slice(-720), console: url.searchParams.get('console') === '1' ? live.console.slice(-250) : undefined,
       pending: queue.map(a => ({ label: a.label, by: a.by, at: new Date(a.at).toISOString() })), results, schedule: SCHED().filter(s => !s.done).sort((a, b) => a.at.localeCompare(b.at)),
       combat: COMBAT(), bans: activeList(BANS()), mutes: activeList(MUTES()), reports: (L().reports || []).filter(r => !r.done).slice(0, 30), restarts: L().restarts || [],
       event: e ? { id: e.id, title: e.title, status: e.status, spots: e.spots || {} } : null, plugin: { version: seen && seen.v || '', site: j.version, updateReady: live.updateReady },
       allowed: L().allowedHint || ['say', 'tp', 'give', 'time', 'weather', 'gamemode', 'effect', 'clear', 'kill', 'spawnpoint', 'xp', 'tellraw', 'title', 'difficulty', 'gamerule', 'worldborder', 'playsound'] };   // the plugin's default live.allowed-commands
   });
   // one button = one action for the plugin (now, or at a time)
-  const ACTIONS = ['warn', 'kick', 'freeze', 'tpspawn', 'tpto', 'gm', 'msg', 'countdown', 'pause', 'resume', 'rule', 'time', 'weather', 'border', 'broadcast', 'cmd', 'tpall', 'tpteams', 'unfreezeall', 'heal'];
+  const ACTIONS = ['warn', 'kick', 'freeze', 'tpspawn', 'tpto', 'gm', 'msg', 'countdown', 'hold', 'pause', 'resume', 'rule', 'time', 'weather', 'border', 'broadcast', 'cmd', 'tpall', 'tpteams', 'unfreezeall', 'heal'];
   on('POST', '/api/admin/live/action', async req => {
     const u = needAdmin(req), b = await readBody(req);
     if (!ACTIONS.includes(b.type)) throw err(400, 'Unknown action.');
