@@ -1,0 +1,105 @@
+// Auto off / auto on for the Minecraft server (like Aternos). The MTC launcher (plugin/launcher) runs in the panel in
+// place of the server jar. Every 20 s it asks this file "should Minecraft be on?", starts or stops it, and while it is
+// off it answers the server list itself with the MOTD from here.
+const fs = require('fs'), path = require('path');
+const MIN = 60e3, ENDED = ['completed', 'unsuccessful', 'cancelled'];
+
+module.exports = function install(x) {
+  const { on, D, P, store, cfg, err, readBody, needAdmin, evBy, sessionOf, pluginAuth, pickEvent, stateOf, whenDay, time, clean } = x;
+  const JAR = path.join(__dirname, '..', 'plugin', 'MTCLauncher.jar');
+  const C = () => (P().power = P().power || { on: false, before: 15, after: 60, gap: 120 });
+  // the launcher's last check-in: { at, mc: off | starting | on | stopping }
+  const launcher = () => { const l = P().launcher; return l && Date.now() - new Date(l.at) < 3 * MIN ? l : null; };
+  const standby = () => { const l = launcher(); return !!l && l.mc !== 'on'; };
+
+  /** the times Minecraft is needed: [{ e, at, until }], soonest first. "until" is only for events an admin has to set to Live. */
+  function openings(slug, now = Date.now()) {
+    const out = [];
+    for (const e of slug ? [evBy(slug)].filter(Boolean) : D().events) {
+      if (e.status === 'draft' || ENDED.includes(e.status) || (e.serverControl || 'auto') !== 'auto') continue;
+      if (e.status === 'live') { const s = sessionOf(e, now); if (s && !s.open && !s.over) out.push({ e, at: +new Date(s.opensAt), until: Infinity }); continue; }
+      let at = e.start ? +new Date(e.start) : NaN; if (isNaN(at)) continue;
+      const s = sessionOf(e, at); if (s && s.over) continue; if (s && !s.open) at = +new Date(s.opensAt);
+      if (now < at + 180 * MIN) out.push({ e, at, until: at + 180 * MIN });   // start time passed but not Live yet: wait up to 3 h for the admin
+    }
+    return out.sort((a, b) => a.at - b.at);
+  }
+
+  function decide(slug, now = Date.now()) {
+    const c = C(), ev = pickEvent(slug), st = stateOf(ev), next = openings(slug, now)[0] || null, l = launcher(), off = !!l && l.mc === 'off';
+    const open = !!(st.managed && st.open);
+    const r = (want, why, more) => ({ want, why, open, next: next ? new Date(next.at).toISOString() : null, onAt: next ? new Date(next.at - c.before * MIN).toISOString() : null, nextTitle: next ? next.e.title : '', ...more });
+    if (open) { if (!c.lastOpen || now - c.lastOpen > MIN) { c.lastOpen = now; store.save(); } if (c.offNow) { delete c.offNow; store.save(); } }
+    if (!c.on) return r('on', 'disabled');
+    if (open) return r('on', 'open');
+    if (next && now >= next.at - c.before * MIN) { if (c.offNow) { delete c.offNow; store.save(); } return r('on', 'opening-soon'); }
+    if (!c.offNow) {
+      if (c.keepUntil > now) return r('on', 'started-by-hand', { until: new Date(c.keepUntil).toISOString() });
+      const offAt = Math.max((c.lastOpen || 0) + c.after * MIN, (c.since || 0) + 10 * MIN);
+      if (now < offAt && !off) return r('on', 'after-event', { offAt: new Date(offAt).toISOString() });
+      if (next && next.at - now < c.gap * MIN && !off) return r('on', 'next-is-close');
+    }
+    if (off) return r('off', 'off');
+    // Minecraft is running and may go off: only when the plugin says that nobody is on and no backup is being made
+    const s = P().seen;
+    if (!s || now - new Date(s.at) > 90e3) return r('on', 'plugin-silent');
+    if ((s.all == null ? s.players + s.staffOnline : s.all) > 0) return r('on', 'players-online');
+    if (s.backup && s.backup.busy) return r('on', 'backup');
+    if (P().restoring && now - new Date(P().restoring.at) < 15 * MIN) return r('on', 'backup');
+    return r('off', 'off');
+  }
+
+  function texts(slug, d) {
+    const ev = pickEvent(slug), title = clean(d.nextTitle || (ev && ev.title) || '').slice(0, 40), site = (cfg.publicUrl || '').replace(/^https?:\/\//, '');
+    const L1 = title ? `§6§lMTC §8» §e${title}` : '§6§lMTC EVENTS', head = '§6§lMTC EVENTS\n\n', foot = `\n\n§8${site}`;
+    const at = d.next && +new Date(d.next) > Date.now() ? `§f${whenDay(d.next)} ${time(d.next)}` : '';
+    return {
+      motd: `${L1}\n${at ? `§c§lSERVER OFF §8| §7Opens ${at}` : '§c§lSERVER OFF §8| §7See you at the next event!'}`,
+      kick: `${head}§c§lSERVER OFF\n\n${at ? `§7The server is resting until the event.\n\n§fIt opens §e${whenDay(d.next)} at ${time(d.next)}§f.\n§aPlease be ready on time!` : '§7There is no event right now.\n\n§fWatch the MTC Discord for the next one.'}${foot}`,
+      startMotd: `${L1}\n§e§lSTARTING... §8| §7Ready in a minute or two`,
+      startKick: `${head}§e§lTHE SERVER IS STARTING\n\n§7Try again in a minute or two.${foot}`,
+    };
+  }
+
+  const MC = ['off', 'starting', 'on', 'stopping'];
+  on('GET', '/api/plugin/power', async (req, res, p, url) => {
+    pluginAuth(req);
+    const q = k => url.searchParams.get(k) || '', slug = q('event').slice(0, 80), c = C();
+    P().launcher = { at: new Date().toISOString(), mc: MC.includes(q('mc')) ? q('mc') : 'off', v: q('v').slice(0, 20), slug };
+    if (q('manual') === '1') { c.keepUntil = Date.now() + 120 * MIN; delete c.offNow; store.save(); }   // "start" typed in the panel console
+    const d = decide(slug);
+    return { want: d.want, why: d.why, onAt: d.want === 'off' && d.onAt ? +new Date(d.onAt) : 0, ...texts(slug, d) };
+  });
+
+  const view = () => {
+    const l = P().launcher || null, slug = (l && l.slug) || (P().seen && P().seen.slug) || '', c = C(), d = decide(slug);
+    return { on: !!c.on, before: c.before, after: c.after, gap: c.gap, jar: fs.existsSync(JAR), launcher: l, connected: !!launcher(), decision: d, motd: texts(slug, d).motd };
+  };
+  on('PUT', '/api/admin/plugin/power', async req => {
+    needAdmin(req); const b = await readBody(req), c = C();
+    const num = (v, lo, hi, name) => { const n = Number(v); if (!Number.isInteger(n) || n < lo || n > hi) throw err(400, `${name} must be a whole number from ${lo} to ${hi}.`); return n; };
+    const next = { before: b.before === undefined ? c.before : num(b.before, 5, 180, 'Minutes before opening'), after: b.after === undefined ? c.after : num(b.after, 5, 1440, 'Minutes after closing') };
+    Object.assign(c, next);
+    if (b.on !== undefined) { if (b.on && !c.on) c.since = Date.now(); c.on = !!b.on; delete c.offNow; }
+    store.save(); return { ok: true, power: view() };
+  });
+  on('POST', '/api/admin/plugin/power', async req => {
+    needAdmin(req); const b = await readBody(req), c = C();
+    if (!['start', 'stop'].includes(b.action)) throw err(400, 'Pick start or stop.');
+    if (!launcher()) throw err(409, 'The launcher is not connected.');
+    if (!c.on) throw err(409, 'Turn auto off / on first.');
+    if (b.action === 'start') { c.keepUntil = Date.now() + 120 * MIN; delete c.offNow; }
+    else {
+      const d = view().decision;
+      if (d.why === 'open' || d.why === 'opening-soon') throw err(409, 'The server is open or opens soon. Press CLOSE NOW on the event first.');
+      c.offNow = true; delete c.keepUntil;
+    }
+    store.save(); return { ok: true, power: view() };
+  });
+  on('GET', '/api/admin/plugin/launcher', async (req, res) => {
+    needAdmin(req); if (!fs.existsSync(JAR)) throw err(404, 'The launcher file is missing on the website server.');
+    res.writeHead(200, { 'Content-Type': 'application/java-archive', 'Content-Disposition': 'attachment; filename="MTCLauncher.jar"', 'Cache-Control': 'no-store' });
+    res.end(fs.readFileSync(JAR));
+  });
+  return { view, standby, decide, slugOf: () => (P().launcher && P().launcher.slug) || '' };
+};

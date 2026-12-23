@@ -647,6 +647,9 @@ async function serverStatusOf(e) {
   // the MTC plugin checks in every 15 s: it is the truth for online / players. A ping from the website can fail even when
   // the server is up (same host, firewall), so the ping only adds the MOTD and icon.
   let seen = null; try { seen = serverPlugin.pluginSeen(); } catch {}
+  // auto off: the launcher answers pings while Minecraft is off, so a good ping does not mean that players can join
+  let rest = false; try { rest = serverPlugin.standby() && (!serverPlugin.standbySlug() || serverPlugin.standbySlug() === e.slug); } catch {}
+  if (rest) { const off = s => s && { online: false, standby: true, edition: s.edition, error: 'Server is off until the event', checkedAt: s.checkedAt }; return { java: off(java), bedrock: off(bedrock) }; }
   const fresh = seen && Date.now() - new Date(seen.at) < 90e3;
   if (fresh && (!seen.slug || seen.slug === e.slug)) {
     const ping = (java && java.online && java) || (bedrock && bedrock.online && bedrock) || {};

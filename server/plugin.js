@@ -119,7 +119,7 @@ module.exports = function install(x) {
   on('GET', '/api/plugin/state', async (req, res, p, url) => {
     pluginAuth(req);
     const q = k => url.searchParams.get(k) || '';
-    P().seen = { at: new Date().toISOString(), players: +q('players') || 0, max: +q('max') || 0, mc: q('mc').slice(0, 60), v: q('v').slice(0, 20), slug: q('event').slice(0, 80), staffOnline: +q('staff') || 0,
+    P().seen = { at: new Date().toISOString(), players: +q('players') || 0, max: +q('max') || 0, mc: q('mc').slice(0, 60), v: q('v').slice(0, 20), slug: q('event').slice(0, 80), staffOnline: +q('staff') || 0, ...(q('all') ? { all: +q('all') || 0 } : {}),
       backup: { mode: q('bk').slice(0, 10), okAt: +q('bkok') || 0, size: +q('bksize') || 0, error: q('bkerr').slice(0, 200), busy: q('bkbusy') === '1', progress: q('bkprog').slice(0, 80), linked: q('bklinked') === '1', name: q('bkname').slice(0, 200) }, disk: +q('disk') || 0 };
     expireCmds(); onCheckIn(P().seen);
     // backups: the schedule, the Drive sign-in + folder, and buttons pressed on the website
@@ -133,13 +133,16 @@ module.exports = function install(x) {
     return { ...stateOf(ev0), whitelist, staff, slots, ...hooks.extra(), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, uuid: c.uuid, snap: c.snap, name: c.name, by: c.by })) };
   });
 
+  // auto off after an event, auto on before the next one (needs the launcher in the panel)
+  const power = require('./power')({ on, D, P, store, cfg, err, readBody, needAdmin, evBy, sessionOf, pluginAuth, pickEvent, stateOf, whenDay, time, clean });
+
   // ---- admin
   on('GET', '/api/admin/plugin', async (req, res, p, url) => {
     needAdmin(req);
     const seen = P().seen || null, slug = seen && seen.slug, e = pickEvent(slug);
     const wl = whitelistOf(e);
     return { staff: { auto: hooks.autoStaff(), extra: P().staffExtra || [], groups: P().staffGroups || null, tags: P().staffTags || {} }, whitelist: e ? { eventId: e.id, title: e.title, on: !!e.autoWhitelist, mode: e.autoWhitelist || '', count: wl ? wl.players.length : 0, extra: e.wlExtra || [] } : null, denied: DEN().slice(0, 15),
-      key: P().key, seen, connected: !!(seen && Date.now() - new Date(seen.at) < 90e3), jar: fs.existsSync(JAR),
+      power: power.view(), key: P().key, seen, connected: !!(seen && Date.now() - new Date(seen.at) < 90e3), jar: fs.existsSync(JAR),
       state: stateOf(e), events: D().events.filter(x => x.status !== 'draft').map(x => ({ id: x.id, title: x.title, status: x.status, control: x.serverControl || 'auto', hours: x.hoursFrom && x.hoursTo ? `${hm(x.hoursFrom)} - ${hm(x.hoursTo)}` : '' })) };
   });
   on('PUT', '/api/admin/events/:id/server-control', async (req, res, p) => {
@@ -257,7 +260,7 @@ module.exports = function install(x) {
   setInterval(() => {
     try {
       const s = P().seen, h = H();
-      if (s && !live(s) && !(P().restoring && Date.now() - new Date(P().restoring.at) < 15 * 60e3)) {
+      if (s && !live(s) && !power.standby() && !(P().restoring && Date.now() - new Date(P().restoring.at) < 15 * 60e3)) {
         if (!H().offline) { try { hooks.offline(s); } catch {} }
         problem('offline', 'Minecraft server is offline', `The MTC plugin has not checked in since **${new Date(s.at).toLocaleString('en-IN', { timeZone: IST })}**. The server may be stopped, crashed or out of memory, or it cannot reach the website.`, [{ name: 'Players then', value: `${s.players}/${s.max}` }]);
       }
@@ -439,5 +442,5 @@ module.exports = function install(x) {
     expireCmds(); const cmd = { id: crypto.randomBytes(8).toString('hex'), at: new Date().toISOString(), ...c };
     CMDS().push(cmd); store.save(); return cmd;
   }
-  return { sheetUpload, driveLinked: () => !!DR().refreshToken, stateOf, pluginAuth, addCommand, hooks, pluginSeen: () => P().seen || null, NO_LOG: ['GET /api/plugin/state', 'POST /api/plugin/report', 'GET /api/admin/drive'] };
+  return { sheetUpload, driveLinked: () => !!DR().refreshToken, stateOf, pluginAuth, addCommand, hooks, pluginSeen: () => P().seen || null, standby: () => power.standby(), standbySlug: () => power.slugOf(), NO_LOG: ['GET /api/plugin/state', 'POST /api/plugin/report', 'GET /api/admin/drive'] };
 };

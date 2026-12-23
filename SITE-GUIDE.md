@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-23 (plugin 1.8.8)
+Last updated: 2026-12-23 (plugin 1.8.9)
 
 ---
 
@@ -172,6 +172,11 @@ Console & restarts), Bot profile · **WEBSITE** Community, Popup & theme · **SY
   YOUTUBE. A changed logo is saved as `logos/<key>.v<hash>.jpg` (git-ignored; never overwrite the old tracked logos,
   that breaks the panel's `git pull`). `logoSrc` in creators-extra.json remembers the YouTube picture URL.
 - **Community:** polls (also voted in Discord), event ideas, team finder.
+- **Auto off / on** (like Aternos): `plugin/launcher` (`MTCLauncher.jar`) runs in the panel in place of the server jar and asks
+  `GET /api/plugin/power` (`server/power.js`) every 20 s. Default: on 15 min before an opening, off 60 min after closing, not when
+  the next opening is under 2 h away, anyone is online or a backup runs. While off it shows the MOTD (Java and Geyser) and
+  the site counts the server as offline without a "server is offline" alert. No answer from the website = Minecraft starts or stays on.
+  Settings: Admin → MC Server → Server & whitelist. Panel **Stop** ends the launcher too, so nothing starts by itself then.
 - **Moderation and server control** (with the plugin): warn/mute/kick/ban, IP ban, website block, DMs, history, rules,
   live players, console, restarts, game log (like CoreProtect; to Discord for good, last 3000 on the site), PvP/mob log,
   combat tag + anti-logout, every Minecraft statistic per player (admins only, searchable), death inventories in detail
@@ -231,6 +236,9 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-23** — Auto off / on for the Minecraft server: new launcher `MTCLauncher.jar` 1.0.0 (`plugin/launcher`), `server/power.js`,
+  AUTO OFF / ON card in Server control. Off by default. Plugin 1.8.9 sends the real number of people online (vanished admins too).
+  `build.bat` builds both jars.
 - **2026-12-23** — Plugin 1.8.8: `/invsee`, `/endersee` and `/armorsee` also work for offline players (Paper only), from their
   saved player file (`OfflineInv.java`, `Nbt.java`). With `edit`, only changed slots are written, when the view closes or the
   player starts to join; the file as it was before is kept in the plugin folder (`invsee-backup/<uuid>.dat`, last change only).

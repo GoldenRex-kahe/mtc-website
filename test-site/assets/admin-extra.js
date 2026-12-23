@@ -638,6 +638,22 @@
         <div style="font-family:var(--display);font-size:11px;line-height:1.9;background:#000;border:2px solid #333;padding:10px 12px;margin-top:4px">${mcHtml(st.motd)}</div>
         ${st.open ? '' : `<details style="margin-top:8px"><summary class="small">Message players see when they are kicked or try to join</summary><div style="font-family:var(--display);font-size:10px;line-height:1.9;background:#000;border:2px solid #333;padding:10px 12px;margin-top:6px;text-align:center">${mcHtml(st.kick)}</div></details>`}
       </div>` : '<p class="msg info">No live or upcoming event, so the plugin leaves the server open.</p>'}
+      ${(() => { const w = d.power; if (!w) return ''; const q = w.decision, l = w.launcher, mc = w.connected ? l.mc : '';
+        const at = t => esc(fmt(t)), WY = { disabled: 'Auto off / on is turned off, so Minecraft stays on.', open: 'On: the event is open.', 'opening-soon': 'On: the event opens soon.', 'started-by-hand': 'On: started by hand' + (q.until ? ' (stays on until at least ' + at(q.until) + ')' : '') + '.', 'after-event': 'On: turns off at ' + (q.offAt ? at(q.offAt) : '') + ' if nobody is online.', 'next-is-close': 'On: the next opening is less than 2 hours away.', 'plugin-silent': 'On: waiting for the plugin to connect before it can turn off.', 'players-online': 'On: waiting until everyone, staff too, has left.', backup: 'On: waiting for a backup to finish.', off: mc === 'off' ? 'Off.' : 'Turning off.' };
+        return `<div class="card" style="background:#0d0804;margin:12px 0"><div class="row" style="align-items:center"><b style="flex:1">AUTO OFF / ON</b><span class="badge ${mc === 'on' ? 'live' : mc ? '' : 'withdrawn'}">${mc ? 'MINECRAFT ' + ({ on: 'ON', off: 'OFF', starting: 'STARTING', stopping: 'STOPPING' })[mc] : 'LAUNCHER NOT CONNECTED'}</span></div>
+          <p class="soft small" style="margin:6px 0">Turns Minecraft off after an event and on again before the next one. While it is off, the server list still shows a message.</p>
+          ${w.connected ? `<p class="small"><b>${WY[q.why] || esc(q.why)}</b>${q.next && w.on ? ` Next opening: <b>${at(q.next)}</b> (${esc(q.nextTitle)}), Minecraft starts at ${at(q.onAt)}.` : w.on && !q.open ? ' No next opening is planned.' : ''}</p>` : ''}
+          <div class="grid2"><div><label for="pw_before">Turn on this many minutes before opening</label><input type="number" id="pw_before" min="5" max="180" value="${w.before}"></div>
+            <div><label for="pw_after">Turn off this many minutes after closing</label><input type="number" id="pw_after" min="5" max="1440" value="${w.after}"></div></div>
+          <div class="row" style="gap:6px;margin-top:10px"><button class="btn sm" type="button" id="pw_save">SAVE TIMES</button><button class="btn sm ${w.on ? 'grey' : 'green'}" type="button" id="pw_on">${w.on ? 'DISABLE' : 'ENABLE'}</button>
+            ${w.on && w.connected ? mc === 'off' ? '<button class="btn green sm" type="button" data-pw="start">START NOW</button>' : '<button class="btn grey sm" type="button" data-pw="stop">TURN MINECRAFT OFF NOW</button>' : ''}</div>
+          ${w.on && w.connected && mc === 'off' ? `<div class="small soft" style="margin-top:10px">Server list (MOTD) while off:</div><div style="font-family:var(--display);font-size:11px;line-height:1.9;background:#000;border:2px solid #333;padding:10px 12px;margin-top:4px">${mcHtml(w.motd)}</div>` : ''}
+          <details style="margin-top:10px"${w.connected ? '' : ' open'}><summary class="small"><b>SET UP THE LAUNCHER</b></summary><ol class="small" style="margin:8px 0 0;padding-left:20px;line-height:1.7">
+            <li>${w.jar ? '<a href="/api/admin/plugin/launcher">Download MTCLauncher.jar</a>' : 'The launcher file is missing on the website server.'} and put it in the main folder of the Minecraft server, next to the server jar.</li>
+            <li>In the panel's <b>Startup</b> tab, change <b>Server Jar File</b> to <code>MTCLauncher.jar</code>. If you cannot change it: rename the server jar to <code>paper.jar</code> and the launcher to the old name of the server jar.</li>
+            <li>Restart the server in the panel. This card shows the launcher within a minute.</li>
+            <li>Then press <b>ENABLE</b>.</li></ol>
+            <p class="soft small" style="margin:6px 0 0">Stop in the panel turns everything off, also the message and the auto start. Leave it running.</p></details></div>`; })()}
       ${evs.length ? `<label>Open or close by hand</label><div class="list">${evs.map(e => `<div class="item"><div class="grow"><b>${esc(e.title)}</b> <span class="soft small">${esc(e.status)}${e.hours ? ' · ' + esc(e.hours) : ' · no daily hours'}</span></div>
         <div class="row" style="gap:6px">${[['auto', 'AUTO'], ['open', 'OPEN NOW'], ['closed', 'CLOSE NOW']].map(([v, l]) => `<button class="btn sm ${e.control === v ? '' : 'grey'}" type="button" data-sc="${esc(e.id)}" data-v="${v}">${l}</button>`).join('')}</div></div>`).join('')}</div>
         <p class="soft small">AUTO follows the daily hours (and keeps the server closed while the event is not Live). OPEN NOW and CLOSE NOW stay until you press AUTO again.</p>` : ''}
@@ -667,12 +683,19 @@
       api('/api/admin/events/' + b.dataset.sc + '/server-control', { method: 'PUT', body: { control: b.dataset.v } })
         .then(r => { toast(b.dataset.v === 'auto' ? 'Back to the daily hours.' : r.state.open ? 'Server opened.' : 'Server closed. Players are kicked within a few seconds.'); serverControl(box); }).catch(x => toast(x.message, true));
     });
+    if (d.power) {
+      const times = () => ({ before: +$('#pw_before').value, after: +$('#pw_after').value }), pw = (method, body, msg) => api('/api/admin/plugin/power', { method, body }).then(() => { toast(msg); serverControl(box); }).catch(x => toast(x.message, true));
+      $('#pw_save').onclick = () => pw('PUT', times(), 'Times saved.');
+      $('#pw_on').onclick = () => pw('PUT', { ...times(), on: !d.power.on }, d.power.on ? 'Auto off / on is off. Minecraft stays on.' : 'Auto off / on is on.');
+      box.querySelectorAll('[data-pw]').forEach(b => b.onclick = () => { if (b.dataset.pw === 'stop' && !confirm('Turn Minecraft off now? It waits until nobody is online, and starts again before the next opening.')) return;
+        pw('POST', { action: b.dataset.pw }, b.dataset.pw === 'start' ? 'Minecraft starts within 20 seconds and stays on for at least 2 hours.' : 'Minecraft turns off when nobody is online.'); });
+    }
     const k = $('#sc_key');
     $('#sc_show').onclick = e => { k.type = k.type === 'password' ? 'text' : 'password'; e.target.textContent = k.type === 'password' ? 'SHOW' : 'HIDE'; };
     $('#sc_copy').onclick = () => navigator.clipboard.writeText(k.value).then(() => toast('Key copied.'), () => toast('Copy failed. Press SHOW and copy it by hand.', true));
     $('#sc_new').onclick = () => { if (!confirm('Make a new key? The plugin stops working until you paste the new key into its config.')) return;
       api('/api/admin/plugin/new-key', { method: 'POST' }).then(() => { toast('New key made. Paste it into the plugin config.'); serverControl(box); }).catch(x => toast(x.message, true)); };
-    clearTimeout(box._t); box._t = setTimeout(() => { if (document.body.contains(box)) serverControl(box); }, 30000);
+    clearTimeout(box._t); box._t = setTimeout(() => { if (!document.body.contains(box)) return; if (box.contains(document.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName)) return void (box._t = setTimeout(() => document.body.contains(box) && serverControl(box), 30000)); serverControl(box); }, 30000);
   }
 
   /* ---- the bot's own Discord avatar and banner ---- */

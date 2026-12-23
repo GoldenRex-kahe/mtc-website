@@ -9,3 +9,9 @@ copy /y resources\config.yml build\ >nul
 jar --create --file MTCServerControl.jar -C build .
 rmdir /s /q build
 echo Built MTCServerControl.jar
+rem the launcher: runs in the panel in place of the server jar (auto off / on)
+mkdir build
+javac --release 17 -encoding UTF-8 -d build launcher\src\MTCLauncher.java || exit /b 1
+jar --create --file MTCLauncher.jar --main-class MTCLauncher -C build .
+rmdir /s /q build
+echo Built MTCLauncher.jar

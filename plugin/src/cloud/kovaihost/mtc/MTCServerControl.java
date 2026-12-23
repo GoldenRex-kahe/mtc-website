@@ -174,7 +174,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 return;
             }
             String url = site() + "/api/plugin/state?event=" + enc(getConfig().getString("event", "").trim())
-                    + "&players=" + visibleOnline() + "&max=" + Bukkit.getMaxPlayers() + "&staff=" + visibleStaff()
+                    + "&players=" + visibleOnline() + "&max=" + Bukkit.getMaxPlayers() + "&staff=" + visibleStaff() + "&all=" + Bukkit.getOnlinePlayers().size()
                     + "&mc=" + enc(Bukkit.getName() + " " + Bukkit.getBukkitVersion()) + "&v=" + enc(getDescription().getVersion()) + backup.statusQuery() + "&wlv=" + enc(wlVer);
             HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10))
                     .header("Authorization", "Bearer " + key).header("User-Agent", "MTCServerControl/" + getDescription().getVersion()).GET().build();
