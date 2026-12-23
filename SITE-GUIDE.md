@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-23 (plugin 1.8.4)
+Last updated: 2026-12-23 (plugin 1.8.5)
 
 ---
 
@@ -231,6 +231,12 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-23** — Event page gaps: without a registration form the Registration message is a full-width bar and At a
+  glance uses the whole width (`.ev-strip.stack`); a lone About / Notes card is full width with space before Server
+  status; the player list fills the width in columns.
+- **2026-12-23** — Plugin 1.8.5: vanish stays on after a rejoin or restart (`vanished.txt` in the plugin folder; dropped if
+  the player is no longer an admin), with no join message in game or Discord. The vanished admin sees "YOU ARE VANISHED"
+  above the hotbar; other admins see [VANISHED] next to the name in tab.
 - **2026-12-23** — Plugin 1.8.4: vanished admins are left out of every public count (tab online / staff, server list,
   website + Discord status card) and of /report name suggestions; the tab updates at once. The vanished admin sees "You
   are vanished" in tab, other admins "N vanished". Discord chat gets the same leave / join as the players. The admin

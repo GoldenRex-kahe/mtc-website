@@ -59,7 +59,7 @@ final class ChatBridge implements Listener {
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onChat(AsyncPlayerChatEvent e) { if (enabled) { JsonObject o = ev("chat", e.getPlayer()); o.addProperty("m", e.getMessage()); send(o); } }
     @EventHandler(priority = EventPriority.MONITOR)
-    public void onJoin(PlayerJoinEvent e) { if (enabled) send(ev("join", e.getPlayer())); }
+    public void onJoin(PlayerJoinEvent e) { if (enabled && !plugin.isVanished(e.getPlayer())) send(ev("join", e.getPlayer())); }
     @EventHandler(priority = EventPriority.MONITOR)
     public void onQuit(PlayerQuitEvent e) { if (enabled && !plugin.isVanished(e.getPlayer())) send(ev("leave", e.getPlayer())); }   // vanished: the leave was already sent
     /** /vanish: Discord sees the same leave (or join) as the players */

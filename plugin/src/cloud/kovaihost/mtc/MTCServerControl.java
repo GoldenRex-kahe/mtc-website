@@ -108,7 +108,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         backup.applyPendingRestore();   // a restore asked for on the website: swap the worlds now, before Minecraft loads them (load: STARTUP)
         loadWhitelistCache();           // so the whitelist works from the first second, even before the website answers
         bridge = new ChatBridge(this); inv = new InvSnapshots(this); live = new LiveControl(this);
-        getServer().getPluginManager().registerEvents(live, this); live.loadPhase();
+        getServer().getPluginManager().registerEvents(live, this); live.loadPhase(); loadVanished();
         gamelog = new GameLog(this); getServer().getPluginManager().registerEvents(gamelog, this);
         combat = new CombatLog(this); getServer().getPluginManager().registerEvents(combat, this);
         getServer().getPluginManager().registerEvents(this, this);
@@ -155,7 +155,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         if (liveTask != null) liveTask.cancel();
         liveTask = Bukkit.getScheduler().runTaskTimer(this, live::tick, 60L, 40L);   // live control on the website, every 2 seconds
         if (restartTask != null) restartTask.cancel();
-        restartTask = Bukkit.getScheduler().runTaskTimer(this, () -> { live.restartTick(); combat.tick(); if (++tabTicks % 5 == 0) updateTab(); }, 20L, 20L);   // scheduled restarts, combat countdown
+        restartTask = Bukkit.getScheduler().runTaskTimer(this, () -> { live.restartTick(); vanishBar(); combat.tick(); if (++tabTicks % 5 == 0) updateTab(); }, 20L, 20L);   // scheduled restarts, combat countdown
         if (logTask != null) logTask.cancel();
         logTask = Bukkit.getScheduler().runTaskTimer(this, () -> { gamelog.flush(); combat.flush(); }, 100L, 100L);   // game log: added-up lines every 5 seconds
     }
@@ -336,6 +336,34 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     /** players online without the vanished ones: every count that players can see uses this */
     int visibleOnline() { int n = 0; for (Player p : Bukkit.getOnlinePlayers()) if (!isVanished(p)) n++; return n; }
     int visibleStaff() { int n = 0; for (Player p : Bukkit.getOnlinePlayers()) if (!isVanished(p) && bypass(p)) n++; return n; }
+    private java.io.File vanishFile() { return new java.io.File(getDataFolder(), "vanished.txt"); }
+    /** vanish stays on after leaving, rejoining and server restarts, until /vanish is used again */
+    private void saveVanished() {
+        try {
+            if (vanished.isEmpty()) { java.nio.file.Files.deleteIfExists(vanishFile().toPath()); return; }
+            getDataFolder().mkdirs(); List<String> l = new ArrayList<>(); for (UUID u : vanished) l.add(u.toString());
+            java.nio.file.Files.write(vanishFile().toPath(), l);
+        } catch (Exception ex) { getLogger().warning("Could not save who is vanished: " + ex.getMessage()); }
+    }
+    private void loadVanished() {
+        try { if (vanishFile().exists()) for (String l : java.nio.file.Files.readAllLines(vanishFile().toPath())) try { vanished.add(UUID.fromString(l.trim())); } catch (IllegalArgumentException ignored) {} }
+        catch (Exception ex) { getLogger().warning("Could not read who is vanished: " + ex.getMessage()); }
+    }
+    /** what the vanished admin sees all the time (above the hotbar), and the mark other admins see in tab */
+    private void vanishBar() { for (Player p : Bukkit.getOnlinePlayers()) if (isVanished(p)) CombatLog.bar(p, ChatColor.LIGHT_PURPLE + "" + ChatColor.BOLD + "YOU ARE VANISHED" + ChatColor.GRAY + "  /vanish to show yourself"); }
+    private void vanishMark(Player p, boolean on) {
+        String tag = chatTag(p);
+        p.setPlayerListName(on ? (tag == null ? "" : tag) + ChatColor.GRAY + p.getName() + ChatColor.LIGHT_PURPLE + " [VANISHED]" : null);
+    }
+    /** a vanished admin comes back: no join message, still hidden */
+    private void vanishedJoin(PlayerJoinEvent e) {
+        Player p = e.getPlayer(); if (!isVanished(p)) return;
+        if (!p.hasPermission("mtc.admin")) { vanished.remove(p.getUniqueId()); saveVanished(); return; }   // not an admin any more: join normally
+        try { e.setJoinMessage(null); } catch (Throwable ignored) {}
+        for (Player o : Bukkit.getOnlinePlayers()) if (o != p && !o.hasPermission("mtc.admin")) try { o.hidePlayer(this, p); } catch (Throwable ignored) {}
+        vanishMark(p, true);
+        p.sendMessage(P + ChatColor.LIGHT_PURPLE + "You are still vanished. " + ChatColor.GRAY + "Players did not see you join. Use /vanish to show yourself.");
+    }
     private void hideVanishedFrom(Player viewer) {
         if (viewer.hasPermission("mtc.admin")) return;
         for (Player v : Bukkit.getOnlinePlayers()) if (vanished.contains(v.getUniqueId())) try { viewer.hidePlayer(this, v); } catch (Throwable ignored) {}
@@ -343,6 +371,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     private void vanish(CommandSender s) {
         if (!(s instanceof Player)) { s.sendMessage("Players only."); return; }
         Player p = (Player) s; boolean on = vanished.add(p.getUniqueId()); if (!on) vanished.remove(p.getUniqueId());
+        saveVanished(); vanishMark(p, on); if (on) vanishBar(); else CombatLog.bar(p, "");
         for (Player o : Bukkit.getOnlinePlayers()) {
             if (o == p || o.hasPermission("mtc.admin")) continue;
             try { if (on) o.hidePlayer(this, p); else o.showPlayer(this, p); } catch (Throwable ignored) {}
@@ -350,7 +379,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         }
         bridge.fakePresence(p, !on);   // the Discord chat gets the same leave / join
         updateTab();
-        p.sendMessage(P + (on ? ChatColor.GREEN + "Vanish on: " + ChatColor.GRAY + "players cannot see you or find you in tab, and they got a fake leave message. Other admins still can." : ChatColor.GRAY + "Vanish off. Everyone can see you."));
+        p.sendMessage(P + (on ? ChatColor.GREEN + "Vanish on: " + ChatColor.GRAY + "players cannot see you or find you in tab, and they got a fake leave message. Other admins still can. It stays on when you rejoin." : ChatColor.GRAY + "Vanish off. Everyone can see you."));
     }
     /** The framed event header at the top of the tab list, and a footer with online / staff / your ping / your team. */
     private void updateTab() {
@@ -375,12 +404,12 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     }
 
     @EventHandler
-    public void onJoin(PlayerJoinEvent e) { placeInTeam(e.getPlayer()); hideVanishedFrom(e.getPlayer()); Bukkit.getScheduler().runTask(this, this::updateTab); }
+    public void onJoin(PlayerJoinEvent e) { placeInTeam(e.getPlayer()); vanishedJoin(e); hideVanishedFrom(e.getPlayer()); Bukkit.getScheduler().runTask(this, this::updateTab); }
     @EventHandler
     public void onQuit(PlayerQuitEvent e) {
         UUID id = e.getPlayer().getUniqueId();
-        if (vanished.contains(id)) try { e.setQuitMessage(null); } catch (Throwable ignored) {}
-        Bukkit.getScheduler().runTask(this, () -> { vanished.remove(id); updateTab(); });   // a tick later: the Discord chat bridge still has to see it
+        if (vanished.contains(id)) try { e.setQuitMessage(null); } catch (Throwable ignored) {}   // they stay vanished for the next join
+        Bukkit.getScheduler().runTask(this, this::updateTab);
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)

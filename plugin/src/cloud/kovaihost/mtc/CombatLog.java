@@ -114,7 +114,7 @@ final class CombatLog implements Listener {
         }
     }
     private static String pretty(String s) { StringBuilder b = new StringBuilder(); for (String w : s.toLowerCase(Locale.ROOT).split("_")) { if (w.isEmpty()) continue; if (b.length() > 0) b.append(' '); b.append(Character.toUpperCase(w.charAt(0))).append(w.substring(1)); } return b.toString(); }
-    private static void bar(Player p, String text) { try { p.getClass().getMethod("sendActionBar", String.class).invoke(p, text); } catch (Throwable t) { /* older servers: no action bar */ } }
+    static void bar(Player p, String text) { try { p.getClass().getMethod("sendActionBar", String.class).invoke(p, text); } catch (Throwable t) { /* older servers: no action bar */ } }
 
     @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
     public void onCommand(PlayerCommandPreprocessEvent e) {
