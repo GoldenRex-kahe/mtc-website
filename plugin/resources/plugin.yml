@@ -1,5 +1,5 @@
 name: MTCServerControl
-version: 1.8.6
+version: 1.8.7
 main: cloud.kovaihost.mtc.MTCServerControl
 api-version: '1.18'
 # loads before the worlds, so a restore from the website can swap the world folders first
@@ -21,6 +21,21 @@ commands:
     description: Hide yourself from players (admins only)
     usage: /vanish
     aliases: [v]
+    permission: mtc.admin
+  invsee:
+    description: See a player's inventory (admins only; add edit to change it)
+    usage: /invsee <player> [edit]
+    aliases: [insee]
+    permission: mtc.admin
+  endersee:
+    description: See a player's ender chest (admins only; add edit to change it)
+    usage: /endersee <player> [edit]
+    aliases: [ensee, ecsee]
+    permission: mtc.admin
+  armorsee:
+    description: See what a player wears and holds (admins only)
+    usage: /armorsee <player>
+    aliases: [armoursee]
     permission: mtc.admin
   rec:
     description: Recording mode (a red REC mark next to your name in tab)

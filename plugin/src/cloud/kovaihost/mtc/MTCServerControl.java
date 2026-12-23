@@ -114,8 +114,9 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(bridge, this);
         getServer().getPluginManager().registerEvents(inv, this);
+        getServer().getPluginManager().registerEvents(invSee, this);
         getServer().getPluginManager().registerEvents(new VanishQuiet(), this);   // last: the logs above still get the real death message
-        for (String c : new String[]{"mtcserver", "report", "rec", "vanish"}) if (getCommand(c) != null) Objects.requireNonNull(getCommand(c)).setTabCompleter(this);
+        for (String c : new String[]{"mtcserver", "report", "rec", "vanish", "invsee", "endersee", "armorsee"}) if (getCommand(c) != null) Objects.requireNonNull(getCommand(c)).setTabCompleter(this);
         start();
         banner();
     }
@@ -156,7 +157,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         if (liveTask != null) liveTask.cancel();
         liveTask = Bukkit.getScheduler().runTaskTimer(this, live::tick, 60L, 40L);   // live control on the website, every 2 seconds
         if (restartTask != null) restartTask.cancel();
-        restartTask = Bukkit.getScheduler().runTaskTimer(this, () -> { live.restartTick(); vanishBar(); combat.tick(); if (++tabTicks % 5 == 0) updateTab(); }, 20L, 20L);   // scheduled restarts, combat countdown
+        restartTask = Bukkit.getScheduler().runTaskTimer(this, () -> { live.restartTick(); vanishBar(); invSee.tick(); combat.tick(); if (++tabTicks % 5 == 0) updateTab(); }, 20L, 20L);   // scheduled restarts, combat countdown
         if (logTask != null) logTask.cancel();
         logTask = Bukkit.getScheduler().runTaskTimer(this, () -> { gamelog.flush(); combat.flush(); }, 100L, 100L);   // game log: added-up lines every 5 seconds
     }
@@ -337,6 +338,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     /** players online without the vanished ones: every count that players can see uses this */
     int visibleOnline() { int n = 0; for (Player p : Bukkit.getOnlinePlayers()) if (!isVanished(p)) n++; return n; }
     int visibleStaff() { int n = 0; for (Player p : Bukkit.getOnlinePlayers()) if (!isVanished(p) && bypass(p)) n++; return n; }
+    private final InvSee invSee = new InvSee();
     private java.io.File vanishFile() { return new java.io.File(getDataFolder(), "vanished.txt"); }
     /** vanish stays on after leaving, rejoining and server restarts, until /vanish is used again */
     private void saveVanished() {
@@ -723,6 +725,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     public boolean onCommand(CommandSender s, Command cmd, String label, String[] args) {
         if (cmd.getName().equalsIgnoreCase("report")) { live.report(s, args); return true; }
         if (cmd.getName().equalsIgnoreCase("vanish")) { vanish(s); return true; }
+        if (InvSee.is(cmd.getName())) { invSee.open(s, cmd.getName().toLowerCase(Locale.ROOT), args); return true; }
         if (cmd.getName().equalsIgnoreCase("rec")) { live.recording(s); return true; }
         String sub = args.length > 0 ? args[0].toLowerCase(Locale.ROOT) : "status";
         switch (sub) {
@@ -781,6 +784,9 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         String c = cmd.getName().toLowerCase(Locale.ROOT), last = args.length == 0 ? "" : args[args.length - 1].toLowerCase(Locale.ROOT);
         if (c.equals("report")) {   // /report <player> <what happened>: online players (not yourself), then nothing
             if (args.length == 1) for (Player p : Bukkit.getOnlinePlayers()) if (p != s && (!isVanished(p) || s.hasPermission("mtc.admin"))) opts.add(p.getName());
+        } else if (InvSee.is(c)) {   // /invsee <player> [edit]
+            if (args.length == 1) for (Player p : Bukkit.getOnlinePlayers()) opts.add(p.getName());
+            else if (args.length == 2 && !c.equals("armorsee")) opts.add("edit");
         } else if (c.equals("rec") || c.equals("vanish")) {
             return out;
         } else if (args.length == 1) opts.addAll(Arrays.asList("status", "refresh", "reload", "backup", "inv", "spot"));

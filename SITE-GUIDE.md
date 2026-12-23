@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-23 (plugin 1.8.6)
+Last updated: 2026-12-23 (plugin 1.8.7)
 
 ---
 
@@ -231,6 +231,9 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-23** — Plugin 1.8.7: in-game admin commands (`mtc.admin`, `InvSee.java`) for online players: `/invsee <player>`
+  (alias `/insee`), `/endersee <player>` (`/ensee`, `/ecsee`) and `/armorsee <player>` (armour and hands). Looking only;
+  add `edit` to change the inventory or ender chest. The view closes when the player leaves.
 - **2026-12-23** — Chrome memory: the snow on the boxes (`seasonal.js`, winter / Christmas) was redrawn every second because
   countdown text changed. It is now redrawn only when boxes come, go or move. Server status timers (`event.html`) are
   stopped before new ones start, and a background tab does not check the server.
