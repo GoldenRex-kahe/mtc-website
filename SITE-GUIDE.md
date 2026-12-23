@@ -231,6 +231,11 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-23** — Chrome memory: the snow on the boxes (`seasonal.js`, winter / Christmas) was redrawn every second because
+  countdown text changed. It is now redrawn only when boxes come, go or move. Server status timers (`event.html`) are
+  stopped before new ones start, and a background tab does not check the server.
+- **2026-12-23** — Server status address boxes (`.sv-ips`): an IP and its port share a row, a value over 26 characters gets
+  its own row, and every row fills the width.
 - **2026-12-23** — Plugin 1.8.6: a vanished admin's deaths, advancements (Paper) and combat log outs are not announced in
   game or in the Discord chat, and their chat goes to other admins only (marked "[VANISHED, admins only]"). The staff
   logs still record them.

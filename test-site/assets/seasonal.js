@@ -526,7 +526,7 @@
 
   // ---- snow settled on the tops of cards and boxes (winter, Christmas)
   const CAP_SEL = '.card, .ev, .cr, .pd, .tile, .box, .panel, .lbt, .sc-bar, .vid, .shot, .stchip, .c-hero';
-  let capBox = null, capT = 0, capMo = null, capRo = null;
+  let capBox = null, capT = 0, capMo = null, capRo = null, capHtml = '';
   // snow settled on a ledge: a soft, lumpy layer that is thicker in places, with rounded ends that curl over the box's sides.
   // B is the box's top edge inside the drawing; nothing goes below it over the box (only past its left and right sides).
   const CAP_B = 20, CAP_H = 30;
@@ -583,6 +583,7 @@
       const W = b.width + 12, L = 6 + 4, R = 6 + b.width - 4, E = CAP_B + 2;   // below the edge only past the box's sides (and its border)
       return `<div style="position:absolute;left:${f1(x - 6)}px;top:${f1(y - CAP_B)}px;width:${f1(W)}px;height:${CAP_H}px;clip-path:polygon(-20px -20px,${f1(W + 20)}px -20px,${f1(W + 20)}px ${CAP_H}px,${f1(R)}px ${CAP_H}px,${f1(R)}px ${E}px,${f1(L)}px ${E}px,${f1(L)}px ${CAP_H}px,-20px ${CAP_H}px)">${capSvg(b.width, i + 1)}</div>`;
     }).join('');
+    if (html === capHtml) return; capHtml = html;   // nothing moved: keep the snow that is there
     capBox.innerHTML = `<svg width="0" height="0" style="position:absolute"><defs><linearGradient id="szCapSnow" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset=".45" stop-color="#f6faff"/><stop offset=".8" stop-color="#dde8f5"/><stop offset="1" stop-color="#b7c9e1"/></linearGradient><linearGradient id="szCapUnder" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#9db6d6" stop-opacity="0"/><stop offset=".45" stop-color="#9db6d6" stop-opacity=".55"/><stop offset="1" stop-color="#6f8db5" stop-opacity=".8"/></linearGradient><filter id="szCapBlur" x="-5%" y="-60%" width="110%" height="220%"><feGaussianBlur stdDeviation="1.1"/></filter><filter id="szCapSoft" x="-30%" y="-100%" width="160%" height="300%"><feGaussianBlur stdDeviation="2.2"/></filter></defs></svg>${html}`;
   }
   const queueCaps = () => { clearTimeout(capT); capT = setTimeout(placeCaps, 350); };
@@ -591,11 +592,13 @@
     capBox = document.createElement('div'); capBox.className = 'sz-caps'; capBox.setAttribute('aria-hidden', 'true'); document.body.appendChild(capBox);
     placeCaps(); setTimeout(placeCaps, 900); setTimeout(placeCaps, 2500);
     // the pages fill in their cards after loading, and images change the layout: place the snow again when that happens
-    capMo = new MutationObserver(ms => { if (ms.some(m => !(m.target.closest && m.target.closest('.sz-caps, .sz-deco, .sz-hello')))) queueCaps(); });
+    // (only when boxes come or go: a countdown changing its text every second must not redraw all the snow, that ate memory)
+    const boxes = l => { for (const n of l) if (n.nodeType === 1) return true; return false; };
+    capMo = new MutationObserver(ms => { if (ms.some(m => (boxes(m.addedNodes) || boxes(m.removedNodes)) && !(m.target.closest && m.target.closest('.sz-caps, .sz-deco, .sz-hello')))) queueCaps(); });
     capMo.observe(document.body, { childList: true, subtree: true });
     if ('ResizeObserver' in window) { capRo = new ResizeObserver(queueCaps); capRo.observe(document.body); }
   }
-  function stopCaps() { if (capMo) capMo.disconnect(); if (capRo) capRo.disconnect(); capMo = capRo = null; clearTimeout(capT); if (capBox) capBox.remove(); capBox = null; }
+  function stopCaps() { if (capMo) capMo.disconnect(); if (capRo) capRo.disconnect(); capMo = capRo = null; clearTimeout(capT); if (capBox) capBox.remove(); capBox = null; capHtml = ''; }
 
   // ================================================================ 3) colour layers, greeting, button
   function layers() {

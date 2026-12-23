@@ -91,9 +91,10 @@
 .sv-txt .mo{display:block;white-space:pre;overflow:hidden;text-overflow:ellipsis}.sv-txt .mo span{white-space:pre}
 .sv-txt .mb{text-shadow:1px 0 0 currentColor}.sv-txt .mi{font-style:italic}.sv-txt .mu{text-decoration:underline}.sv-txt .ms{text-decoration:line-through}
 .sv-txt .mo span{filter:drop-shadow(1px 1px 0 #0009)}
-.sv-ips{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:8px;margin-top:12px}
+/* address boxes: an IP and its port share a row, a long value (a link) gets its own; every row is filled to the end */
+.sv-ips{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}.sv-ips .sv-ip{flex:1 1 230px;min-width:0}
 .sv-ips .sv-ip:not(.wide) code{font-size:12px}.sv-ip code{overflow-wrap:anywhere;word-break:break-all}
-.sv-ips .sv-ip.wide{grid-column:1/-1}
+.sv-ips .sv-ip.wide{flex:3 1 420px}.sv-ips .sv-ip.full{flex:1 1 100%}.sv-ips .sv-ip small,.sv-ips .sv-ip code{line-height:1.5}
 .sv-ips .sv-ip{margin-top:0}.sv-ip.k-bedrock{box-shadow:inset 3px 0 0 #4aa3ff}.sv-ip.k-bedrock code{color:#7fc4ff}.sv-ip.k-extra{box-shadow:inset 3px 0 0 #c79bff}.sv-ip.k-extra code{color:#d9bcff}
 
 .sv-note{margin:10px 0 0;padding:8px 12px;font-size:14px;color:var(--soft);background:#1a110a;border-left:3px solid #ffd23f;white-space:pre-line}
@@ -331,6 +332,7 @@ function recreate(e, u) {
 /* ---- live server status (while the event is live): checked every 30 s ---- */
 function liveStatus(e) {
   const box = $('#liveStatus'), REFRESH = 30;
+  (window.__sv || []).forEach(clearInterval); window.__sv = [];   // the page was loaded again: stop the old timers
   // the server address (first host or IP in the server info), with the rest of the info underneath
   const info = String(e.serverInfo || '').trim(), m = info.match(/(?:[a-z0-9-]+\.)+[a-z]{2,}(?::\d{2,5})?|\b\d{1,3}(?:\.\d{1,3}){3}(?::\d{2,5})?/i);
   const addr = m ? m[0] : info.split('\n')[0], rest = info.replace(addr, '').replace(/^[\s|·:,-]+|[\s|·:,-]+$/g, '');
@@ -372,7 +374,7 @@ function liveStatus(e) {
         <div class="sv-side">${on ? `<span class="sv-count"><b>${p.online}</b>/${p.max}</span>` : ''}</div>
       </div>
       ${sessHtml}
-      ${rows.length ? `<div class="sv-ips">${rows.map(([label, kind, v]) => `<div class="sv-ip k-${kind}${/IP\b|^JAVA$|ADDRESS/.test(label) ? ' wide' : ''}"><div><small>${esc(label)}</small><code>${esc(v)}</code></div><button class="btn sm" type="button" data-copy="${esc(v)}">COPY</button></div>`).join('')}</div>
+      ${rows.length ? `<div class="sv-ips">${rows.map(([label, kind, v]) => `<div class="sv-ip k-${kind}${String(v).length > 26 ? ' full' : /IP\b|^JAVA$|ADDRESS/.test(label) || String(v).length > 14 ? ' wide' : ''}"><div><small>${esc(label)}</small><code>${esc(v)}</code></div><button class="btn sm" type="button" data-copy="${esc(v)}">COPY</button></div>`).join('')}</div>
         ${notes ? `<p class="sv-note">${esc(notes)}</p>` : ''}` : ''}
       ${on ? `<div class="sv-cap" role="img" aria-label="${p.online} of ${p.max} players online"><i style="width:${pct}%"></i><span>${p.online ? `${p.online} player${p.online === 1 ? '' : 's'} in game` : 'Nobody in game yet'}</span><em>${pct}% full</em></div>
       <div class="sv-tiles"><div><small>VERSION</small><b>${esc(s.version || '–')}</b></div><div><small>EDITION</small><b>${s.java && s.bedrock ? 'Java + Bedrock' : s.edition === 'bedrock' ? 'Bedrock' : 'Java'}</b></div><div><small>SLOTS LEFT</small><b>${Math.max(0, p.max - p.online)}</b></div></div>
@@ -385,11 +387,11 @@ function liveStatus(e) {
   // countdowns in the day box
   const tick = () => box.querySelectorAll('[data-cd]').forEach(el => { const ms = Math.max(0, new Date(el.dataset.cd) - Date.now()), h = Math.floor(ms / 36e5), m = Math.floor(ms / 6e4) % 60, sec = Math.floor(ms / 1e3) % 60;
     el.textContent = (h ? h + 'h ' : '') + String(m).padStart(h ? 2 : 1, '0') + 'm ' + String(sec).padStart(2, '0') + 's'; if (!ms) { delete el.dataset.cd; setTimeout(go, 1500); } });
-  setInterval(tick, 1000);
+  window.__sv.push(setInterval(tick, 1000));
   // obfuscated MOTD text (§k) flickers like in the game
-  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) setInterval(() => box.querySelectorAll('.mo-o').forEach(el => { el.textContent = el.textContent.replace(/[^\s]/g, () => '#$%&@*+=?ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random() * 32 | 0]); }), 90);
+  if (!matchMedia('(prefers-reduced-motion: reduce)').matches) window.__sv.push(setInterval(() => document.hidden || box.querySelectorAll('.mo-o').forEach(el => { el.textContent = el.textContent.replace(/[^\s]/g, () => '#$%&@*+=?ABCDEFGHJKLMNPQRSTUVWXYZ'[Math.random() * 32 | 0]); }), 90));
   const go = () => api('/api/events/' + encodeURIComponent(e.slug) + '/status').then(paint).catch(() => {});
-  const t = setInterval(go, REFRESH * 1e3); go();
+  const t = setInterval(() => { if (!document.hidden) go(); }, REFRESH * 1e3); window.__sv.push(t); go();   // a tab in the background does not check
 }
 /* ---- team finder: players looking for a team, and teams looking for players ---- */
 async function teamFinder(e, u) {
