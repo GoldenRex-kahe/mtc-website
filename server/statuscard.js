@@ -180,16 +180,24 @@ function render({ title, online, ended, closed, java, bedrock, bedrockPort, extr
   cv.text(`UPDATED ${t}  -  MTC.KOVAIHOST.CLOUD`, P, y + 8, 8, C.soft);
   return encodePng(W, H, cv.px);
 }
-// 8x8 face (with the hat layer) cut out of a skin PNG buffer; null when it is not a usable skin
+// A 3D head (front, top and side, hat layer blended on top) cut out of a skin PNG buffer; null when it is not a usable skin
 function headOf(buf) {
   const sk = buf && decodePng(buf); if (!sk || sk.w < 64 || sk.h < 32) return null;
-  const px = new Uint8ClampedArray(8 * 8 * 4);
-  for (let y = 0; y < 8; y++) for (let x = 0; x < 8; x++) {
-    const o = (y * 8 + x) * 4, f = ((8 + y) * sk.w + 8 + x) * 4, h = ((8 + y) * sk.w + 40 + x) * 4;
-    for (let k = 0; k < 3; k++) px[o + k] = sk.px[h + 3] > 127 ? sk.px[h + k] : sk.px[f + k];
-    px[o + 3] = 255;
+  const S = 6, F = 8 * S, T = Math.round(F * 0.45), W = F + T, H = F + T, px = new Uint8ClampedArray(W * H * 4);
+  // colour of skin pixel (x, y) for a face whose base layer is at (bx, by) and hat layer at (hx, by); null when see-through
+  const at = (bx, hx, by, u, v) => {
+    const f = ((by + v) * sk.w + bx + u) * 4, h = ((by + v) * sk.w + hx + u) * 4, fa = sk.px[f + 3] / 255; let ha = sk.px[h + 3] / 255; const out = [0, 0, 0];
+    if (sk.h < 64 && !sk.px[h] && !sk.px[h + 1] && !sk.px[h + 2]) ha = 0;   // old 64x32 skins: black in the hat area means "no hat"
+    for (let k = 0; k < 3; k++) out[k] = sk.px[h + k] * ha + (sk.px[f + k] * fa + 20 * (1 - fa)) * (1 - ha);
+    return out;
+  };
+  const put = (X, Y, c, m) => { const o = (Y * W + X) * 4; px[o] = Math.min(255, c[0] * m); px[o + 1] = Math.min(255, c[1] * m); px[o + 2] = Math.min(255, c[2] * m); px[o + 3] = 255; };
+  for (let Y = 0; Y < H; Y++) for (let X = 0; X < W; X++) {
+    if (Y >= T && X < F) { put(X, Y, at(8, 40, 8, Math.floor(X / S), Math.floor((Y - T) / S)), 1); continue; }   // front
+    if (Y < T) { const v = (T - Y) / T, xf = X - v * T; if (xf >= 0 && xf < F) { put(X, Y, at(8, 40, 0, Math.min(7, Math.floor(xf / S)), Math.min(7, Math.floor(8 * (1 - v)))), 1.12); continue; } }   // top
+    if (X >= F) { const v = (X - F) / T, yf = Y + v * T; if (yf >= T && yf < T + F) { put(X, Y, at(16, 48, 8, Math.min(7, Math.floor(v * 8)), Math.min(7, Math.floor((yf - T) / S))), 0.7); continue; } }   // side
   }
-  return { w: 8, h: 8, px };
+  return { w: W, h: H, px };
 }
 // "Thank you" picture: every player's head with their name, in the same pixel style as the other cards
 function renderThanks({ title, players }) {
@@ -204,8 +212,7 @@ function renderThanks({ title, players }) {
   list.forEach((p, i) => {
     const x = Math.round(P + (i % cols) * tw), y = P + 100 + Math.floor(i / cols) * th, cx = Math.round(x + tw / 2);
     cv.rect(x + 6, y + 4, tw - 12, th - 12, C.panel); cv.frame(x + 6, y + 4, tw - 12, th - 12, 3, C.black);
-    cv.rect(cx - 36, y + 14, 72, 72, C.black);
-    if (p.head) cv.image(p.head, cx - 32, y + 18, 64, 64); else { cv.rect(cx - 32, y + 18, 64, 64, C.tile); cv.text('?', cx - 12, y + 36, 32, C.soft); }
+    if (p.head) cv.image(p.head, Math.round(cx - p.head.w / 2), y + 12, p.head.w, p.head.h); else { cv.rect(cx - 32, y + 18, 64, 64, C.tile); cv.text('?', cx - 12, y + 36, 32, C.soft); }
     const nm = (ascii(p.name) || '?').slice(0, 14), nw = cv.textWidth(nm, 8); cv.text(nm, Math.round(cx - nw / 2), y + 94, 8, C.ink);
   });
   const foot = list.length + ' PLAYERS  -  MC THAMIZH CREATORS', fw = cv.textWidth(foot, 8); cv.text(foot, (W - fw) / 2, H - 38, 8, C.soft);

@@ -231,6 +231,8 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-23** — Thank-you picture: heads are now drawn in 3D (front, top and side, hat layer blended with its
+  transparency, old 64x32 skins handled) so eyes and details look like in game; `headOf` in statuscard.js.
 - **2026-12-23** — Event ended post now also sends a second "THANK YOU" embed with a picture of every participant's head
   and name (`statuscard.renderThanks`, `thanksCard` in app.js; not for unsuccessful/cancelled events). Event page: the
   Registration card no longer stretches to the height of At a glance while an event is live or coming soon.
