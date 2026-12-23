@@ -133,7 +133,7 @@ final class CombatLog implements Listener {
         if (!on || !was || wasKicked || plugin.stopping) return;
         String foe = lastFoe.getOrDefault(u, "someone"); Location l = p.getLocation();
         if (kill) { try { p.setHealth(0); } catch (Throwable ignored) {} }   // dies where they stand: the items drop for the other player
-        Bukkit.broadcastMessage(MTCServerControl.P + ChatColor.RED + p.getName() + " logged out in combat" + ChatColor.GRAY + " (fighting " + foe + ")" + (kill ? " and died." : "."));
+        if (!plugin.isVanished(p)) Bukkit.broadcastMessage(MTCServerControl.P + ChatColor.RED + p.getName() + " logged out in combat" + ChatColor.GRAY + " (fighting " + foe + ")" + (kill ? " and died." : "."));
         JsonObject o = new JsonObject(); o.addProperty("t", "log"); o.addProperty("k", "combatlog"); o.addProperty("p", p.getName());
         o.addProperty("m", "logged out in combat (fighting " + foe + ")" + (kill ? ", killed, items dropped" : ""));
         o.addProperty("loc", l.getWorld() == null ? "" : l.getWorld().getName() + " " + l.getBlockX() + " " + l.getBlockY() + " " + l.getBlockZ()); o.addProperty("at", System.currentTimeMillis());

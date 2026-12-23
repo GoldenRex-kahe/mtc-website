@@ -57,7 +57,7 @@ final class ChatBridge implements Listener {
     void send(JsonObject e) { queue.add(e); while (queue.size() > 500) queue.poll(); }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
-    public void onChat(AsyncPlayerChatEvent e) { if (enabled) { JsonObject o = ev("chat", e.getPlayer()); o.addProperty("m", e.getMessage()); send(o); } }
+    public void onChat(AsyncPlayerChatEvent e) { if (enabled && !plugin.isVanished(e.getPlayer())) { JsonObject o = ev("chat", e.getPlayer()); o.addProperty("m", e.getMessage()); send(o); } }
     @EventHandler(priority = EventPriority.MONITOR)
     public void onJoin(PlayerJoinEvent e) { if (enabled && !plugin.isVanished(e.getPlayer())) send(ev("join", e.getPlayer())); }
     @EventHandler(priority = EventPriority.MONITOR)
@@ -66,7 +66,7 @@ final class ChatBridge implements Listener {
     void fakePresence(Player p, boolean joined) { if (enabled) send(ev(joined ? "join" : "leave", p)); }
     @EventHandler(priority = EventPriority.MONITOR)
     public void onDeath(PlayerDeathEvent e) {
-        if (!enabled) return;
+        if (!enabled || plugin.isVanished(e.getEntity())) return;
         JsonObject o = ev("death", e.getEntity()); String m = e.getDeathMessage(); if (m != null) o.addProperty("m", ChatColor.stripColor(m)); send(o);
     }
 

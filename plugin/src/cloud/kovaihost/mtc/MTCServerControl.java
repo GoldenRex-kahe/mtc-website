@@ -114,6 +114,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(bridge, this);
         getServer().getPluginManager().registerEvents(inv, this);
+        getServer().getPluginManager().registerEvents(new VanishQuiet(), this);   // last: the logs above still get the real death message
         for (String c : new String[]{"mtcserver", "report", "rec", "vanish"}) if (getCommand(c) != null) Objects.requireNonNull(getCommand(c)).setTabCompleter(this);
         start();
         banner();
@@ -363,6 +364,26 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         for (Player o : Bukkit.getOnlinePlayers()) if (o != p && !o.hasPermission("mtc.admin")) try { o.hidePlayer(this, p); } catch (Throwable ignored) {}
         vanishMark(p, true);
         p.sendMessage(P + ChatColor.LIGHT_PURPLE + "You are still vanished. " + ChatColor.GRAY + "Players did not see you join. Use /vanish to show yourself.");
+    }
+    /** nothing a vanished admin does is announced: no death or advancement message, and their chat goes to other admins only */
+    private final class VanishQuiet implements org.bukkit.event.Listener {
+        @EventHandler(priority = EventPriority.MONITOR)
+        public void onDeath(org.bukkit.event.entity.PlayerDeathEvent e) { if (isVanished(e.getEntity())) e.setDeathMessage(null); }
+        @EventHandler(priority = EventPriority.HIGHEST)
+        public void onAdvancement(org.bukkit.event.player.PlayerAdvancementDoneEvent e) {
+            if (!isVanished(e.getPlayer())) return;
+            try {   // Paper: message(Component); null = no announcement
+                for (java.lang.reflect.Method m : org.bukkit.event.player.PlayerAdvancementDoneEvent.class.getMethods())
+                    if (m.getName().equals("message") && m.getParameterCount() == 1) { m.invoke(e, new Object[]{null}); return; }
+            } catch (Throwable ex) { getLogger().warning("Could not hide the advancement of a vanished admin: " + ex); }
+        }
+        @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
+        public void onChat(AsyncPlayerChatEvent e) {
+            Player p = e.getPlayer(); if (!isVanished(p)) return;
+            try { e.getRecipients().removeIf(o -> o != p && !o.hasPermission("mtc.admin")); }
+            catch (Throwable ex) { e.setCancelled(true); p.sendMessage(P + ChatColor.RED + "Not sent: you are vanished."); return; }   // never leak it to players
+            e.setFormat(ChatColor.LIGHT_PURPLE + "[VANISHED, admins only] " + ChatColor.RESET + e.getFormat());
+        }
     }
     private void hideVanishedFrom(Player viewer) {
         if (viewer.hasPermission("mtc.admin")) return;

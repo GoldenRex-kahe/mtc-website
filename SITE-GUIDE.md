@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-23 (plugin 1.8.5)
+Last updated: 2026-12-23 (plugin 1.8.6)
 
 ---
 
@@ -231,6 +231,9 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-23** — Plugin 1.8.6: a vanished admin's deaths, advancements (Paper) and combat log outs are not announced in
+  game or in the Discord chat, and their chat goes to other admins only (marked "[VANISHED, admins only]"). The staff
+  logs still record them.
 - **2026-12-23** — Event page gaps: without a registration form the Registration message is a full-width bar and At a
   glance uses the whole width (`.ev-strip.stack`); a lone About / Notes card is full width with space before Server
   status; the player list fills the width in columns.
