@@ -231,6 +231,9 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-23** — Event ended post now also sends a second "THANK YOU" embed with a picture of every participant's head
+  and name (`statuscard.renderThanks`, `thanksCard` in app.js; not for unsuccessful/cancelled events). Event page: the
+  Registration card no longer stretches to the height of At a glance while an event is live or coming soon.
 - **2026-12-22** — Plugin 1.8.3: `/vanish` sends non-admins a fake "<name> left the game" (and "joined the game" when
   turned off); logging out while vanished shows no quit message.
 - **2026-12-22** — Plugin 1.8.2: the tab list footer shows India time (updates every 5 s); new in-game `/vanish` (alias

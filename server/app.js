@@ -548,13 +548,36 @@ function endCard(e) {
   const btns = [{ label: 'Results and videos', url, emoji: '🏆' }, { label: 'Showcase', url: url + '#showcase', emoji: '🎬' }, { label: 'Season leaderboard', url: cfg.publicUrl + '/#leaderboard', emoji: '📊' }, { label: 'All events', url: cfg.publicUrl + '/#events', emoji: '🗂️' }];
   return { embeds: [embed], components: linkRow(btns), files };
 }
+// second embed after the "event ended" card: a picture with every participant's head and a thank-you
+async function thanksCard(e) {
+  const names = [...new Set(pubEvent(e).participants.map(p => p.name).filter(Boolean))];
+  if (!names.length) return null;
+  const players = await Promise.all(names.map(async name => {
+    let head = null;
+    try {
+      if (/^\w{3,16}$/.test(name)) {
+        const file = path.join(SKIN_CACHE, name.toLowerCase() + '.png'); let buf = null;
+        try { buf = fs.readFileSync(file); } catch {}
+        if (!buf) { buf = await mojangSkin(name).catch(() => null); if (buf) try { fs.writeFileSync(file, buf); } catch {} }
+        head = statusCard.headOf(buf);
+      }
+    } catch {}
+    return { name, head };
+  }));
+  const buf = statusCard.renderThanks({ title: e.title, players });
+  const embed = { author: { name: 'MTC EVENT · 💛 THANK YOU', icon_url: cfg.publicUrl + '/assets/logo.png' }, title: `Thank you, players of ${e.title}!`.slice(0, 256),
+    description: `**${names.length}** player${names.length === 1 ? '' : 's'} took part, and every one of them made this event what it was.\n\nThank you for the time, the builds, the fights and the stories. We hope you had fun. 💛\n\n*See you in the next MTC event!*`,
+    color: 0xF2C230, image: { url: 'attachment://thanks.png' }, footer: { text: 'MC Thamizh Creators', icon_url: cfg.publicUrl + '/assets/logo.png' } };
+  return { embed, file: { name: 'thanks.png', buf, type: 'image/png' } };
+}
 async function postEnded(e, opt = {}) {
   const ch = opt.channelId || cfg.announceChannel;
   if (!ch) throw err(400, 'Pick a channel to post in.');
   const card = endCard(e), ping = opt.ping || {};
   const pre = [ping.everyone && '@everyone', ping.here && '@here', ...(ping.roles || []).map(r => `<@&${r}>`)].filter(Boolean).join(' ');
-  await discord.send(ch, { content: pre, embeds: card.embeds, components: card.components,
-    allowed_mentions: { parse: ping.everyone || ping.here ? ['everyone'] : [], roles: ping.roles || [] } }, card.files);
+  const thx = e.status === 'unsuccessful' || e.status === 'cancelled' ? null : await thanksCard(e).catch(x => { logErr('thanks card', x); return null; });
+  await discord.send(ch, { content: pre, embeds: thx ? [...card.embeds, thx.embed] : card.embeds, components: card.components,
+    allowed_mentions: { parse: ping.everyone || ping.here ? ['everyone'] : [], roles: ping.roles || [] } }, thx ? [...(card.files || []), thx.file] : card.files);
   e.endPostedAt = store.now(); store.save();
 }
 async function postEvent(e, opt = {}) {
