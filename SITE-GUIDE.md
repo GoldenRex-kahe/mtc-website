@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-22 (plugin 1.8.3)
+Last updated: 2026-12-23 (plugin 1.8.4)
 
 ---
 
@@ -231,6 +231,10 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-23** — Plugin 1.8.4: vanished admins are left out of every public count (tab online / staff, server list,
+  website + Discord status card) and of /report name suggestions; the tab updates at once. The vanished admin sees "You
+  are vanished" in tab, other admins "N vanished". Discord chat gets the same leave / join as the players. The admin
+  page's live player list still shows vanished admins.
 - **2026-12-23** — Thank-you picture: heads are drawn in 3D turned like the website's 3D heads (mostly front, a little
   top and side, hat layer over the face, old 64x32 skins handled); `headOf` in statuscard.js.
 - **2026-12-23** — Event ended post now also sends a second "THANK YOU" embed with a picture of every participant's head

@@ -170,10 +170,8 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                 if (!warnedNoKey) { getLogger().warning(lastError); warnedNoKey = true; }
                 return;
             }
-            Collection<? extends Player> online = Bukkit.getOnlinePlayers();
-            int staff = 0; for (Player p : online) if (bypass(p)) staff++;
             String url = site() + "/api/plugin/state?event=" + enc(getConfig().getString("event", "").trim())
-                    + "&players=" + online.size() + "&max=" + Bukkit.getMaxPlayers() + "&staff=" + staff
+                    + "&players=" + visibleOnline() + "&max=" + Bukkit.getMaxPlayers() + "&staff=" + visibleStaff()
                     + "&mc=" + enc(Bukkit.getName() + " " + Bukkit.getBukkitVersion()) + "&v=" + enc(getDescription().getVersion()) + backup.statusQuery() + "&wlv=" + enc(wlVer);
             HttpRequest req = HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(10))
                     .header("Authorization", "Bearer " + key).header("User-Agent", "MTCServerControl/" + getDescription().getVersion()).GET().build();
@@ -333,7 +331,11 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     }
     String chatTag(Player p) { String t = staffTeam(p); return t == null ? null : t.equals(ADMIN_TEAM) ? ADMIN_TAG : STAFF_TAG; }
     // ------------------------------------------------------------------ /vanish: staff hidden from players (and from the tab list)
-    private final Set<UUID> vanished = new HashSet<>();
+    private final Set<UUID> vanished = ConcurrentHashMap.newKeySet();   // also read by the website check and the server list ping (other threads)
+    boolean isVanished(Player p) { return vanished.contains(p.getUniqueId()); }
+    /** players online without the vanished ones: every count that players can see uses this */
+    int visibleOnline() { int n = 0; for (Player p : Bukkit.getOnlinePlayers()) if (!isVanished(p)) n++; return n; }
+    int visibleStaff() { int n = 0; for (Player p : Bukkit.getOnlinePlayers()) if (!isVanished(p) && bypass(p)) n++; return n; }
     private void hideVanishedFrom(Player viewer) {
         if (viewer.hasPermission("mtc.admin")) return;
         for (Player v : Bukkit.getOnlinePlayers()) if (vanished.contains(v.getUniqueId())) try { viewer.hidePlayer(this, v); } catch (Throwable ignored) {}
@@ -346,13 +348,14 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
             try { if (on) o.hidePlayer(this, p); else o.showPlayer(this, p); } catch (Throwable ignored) {}
             o.sendMessage(ChatColor.YELLOW + p.getName() + (on ? " left the game" : " joined the game"));   // fake message so nobody notices the vanish
         }
+        bridge.fakePresence(p, !on);   // the Discord chat gets the same leave / join
+        updateTab();
         p.sendMessage(P + (on ? ChatColor.GREEN + "Vanish on: " + ChatColor.GRAY + "players cannot see you or find you in tab, and they got a fake leave message. Other admins still can." : ChatColor.GRAY + "Vanish off. Everyone can see you."));
     }
     /** The framed event header at the top of the tab list, and a footer with online / staff / your ping / your team. */
     private void updateTab() {
         boolean on = getConfig().getBoolean("teams.tab-header", true) && !tabHeader.isEmpty();
-        int online = Bukkit.getOnlinePlayers().size(), staff = 0;
-        for (Player p : Bukkit.getOnlinePlayers()) if (bypass(p)) staff++;
+        int online = visibleOnline(), staff = visibleStaff(), hidden = Bukkit.getOnlinePlayers().size() - online;
         for (Player p : Bukkit.getOnlinePlayers()) try {
             if (!on) { p.setPlayerListHeaderFooter("", ""); continue; }
             String team = teamNameOf(p), tag = chatTag(p); int ping = 0; try { ping = p.getPing(); } catch (Throwable ignored) {}
@@ -365,6 +368,8 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
             }
             if (f.length() > 0) f.append('\n');
             f.append(ChatColor.GRAY + "India time: " + ChatColor.WHITE + CLOCK.format(Instant.now()));
+            if (isVanished(p)) f.append('\n').append(ChatColor.LIGHT_PURPLE + "You are vanished");
+            else if (hidden > 0 && p.hasPermission("mtc.admin")) f.append('\n').append(ChatColor.LIGHT_PURPLE + "" + hidden + " vanished");   // admins only
             p.setPlayerListHeaderFooter(tabHeader, f.toString());
         } catch (Throwable ignored) {}
     }
@@ -372,7 +377,11 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     @EventHandler
     public void onJoin(PlayerJoinEvent e) { placeInTeam(e.getPlayer()); hideVanishedFrom(e.getPlayer()); Bukkit.getScheduler().runTask(this, this::updateTab); }
     @EventHandler
-    public void onQuit(PlayerQuitEvent e) { if (vanished.remove(e.getPlayer().getUniqueId())) { try { e.setQuitMessage(null); } catch (Throwable ignored) {} } Bukkit.getScheduler().runTask(this, this::updateTab); }
+    public void onQuit(PlayerQuitEvent e) {
+        UUID id = e.getPlayer().getUniqueId();
+        if (vanished.contains(id)) try { e.setQuitMessage(null); } catch (Throwable ignored) {}
+        Bukkit.getScheduler().runTask(this, () -> { vanished.remove(id); updateTab(); });   // a tick later: the Discord chat bridge still has to see it
+    }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onChat(AsyncPlayerChatEvent e) {
@@ -641,11 +650,12 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     @EventHandler(priority = EventPriority.HIGH)
     public void onPing(ServerListPingEvent e) {
         if (known && managed && motd != null && !motd.isEmpty() && getConfig().getBoolean("change-motd", true)) e.setMotd(motd);
+        if (!vanished.isEmpty()) try { e.getClass().getMethod("setNumPlayers", int.class).invoke(e, visibleOnline()); } catch (Throwable ignored) {}   // Paper
         if (getConfig().getBoolean("hide-player-names", true)) hideNames(e);
     }
     /** the server list's hover list shows MTC lines instead of who is online (Paper); on plain Spigot the names are just hidden */
     private void hideNames(ServerListPingEvent e) {
-        int on = Bukkit.getOnlinePlayers().size();
+        int on = visibleOnline();
         String[] lines = { "§6§lMTC EVENTS", "§e" + on + " §7player" + (on == 1 ? "" : "s") + " in game", "§7mtc.kovaihost.cloud" };
         try {   // Paper 1.20.2+: getListedPlayers() of ListedPlayerInfo(name, uuid)
             @SuppressWarnings("unchecked") List<Object> list = (List<Object>) e.getClass().getMethod("getListedPlayers").invoke(e);
@@ -720,7 +730,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         List<String> out = new ArrayList<>(), opts = new ArrayList<>();
         String c = cmd.getName().toLowerCase(Locale.ROOT), last = args.length == 0 ? "" : args[args.length - 1].toLowerCase(Locale.ROOT);
         if (c.equals("report")) {   // /report <player> <what happened>: online players (not yourself), then nothing
-            if (args.length == 1) for (Player p : Bukkit.getOnlinePlayers()) if (p != s) opts.add(p.getName());
+            if (args.length == 1) for (Player p : Bukkit.getOnlinePlayers()) if (p != s && (!isVanished(p) || s.hasPermission("mtc.admin"))) opts.add(p.getName());
         } else if (c.equals("rec") || c.equals("vanish")) {
             return out;
         } else if (args.length == 1) opts.addAll(Arrays.asList("status", "refresh", "reload", "backup", "inv", "spot"));
