@@ -114,7 +114,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(bridge, this);
         getServer().getPluginManager().registerEvents(inv, this);
-        getServer().getPluginManager().registerEvents(invSee, this);
+        getServer().getPluginManager().registerEvents(invSee, this); invSee.start();
         getServer().getPluginManager().registerEvents(new VanishQuiet(), this);   // last: the logs above still get the real death message
         for (String c : new String[]{"mtcserver", "report", "rec", "vanish", "invsee", "endersee", "armorsee"}) if (getCommand(c) != null) Objects.requireNonNull(getCommand(c)).setTabCompleter(this);
         start();
@@ -123,6 +123,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
 
     @Override
     public void onDisable() {
+        try { invSee.stop(); } catch (Throwable ignored) {}   // save what an admin is changing for an offline player
         stopping = true;   // players leaving because the server stops are not combat log outs
         if (pollTask != null) pollTask.cancel();
         if (tickTask != null) tickTask.cancel();
@@ -338,7 +339,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     /** players online without the vanished ones: every count that players can see uses this */
     int visibleOnline() { int n = 0; for (Player p : Bukkit.getOnlinePlayers()) if (!isVanished(p)) n++; return n; }
     int visibleStaff() { int n = 0; for (Player p : Bukkit.getOnlinePlayers()) if (!isVanished(p) && bypass(p)) n++; return n; }
-    private final InvSee invSee = new InvSee();
+    private final InvSee invSee = new InvSee(this);
     private java.io.File vanishFile() { return new java.io.File(getDataFolder(), "vanished.txt"); }
     /** vanish stays on after leaving, rejoining and server restarts, until /vanish is used again */
     private void saveVanished() {
@@ -785,7 +786,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         if (c.equals("report")) {   // /report <player> <what happened>: online players (not yourself), then nothing
             if (args.length == 1) for (Player p : Bukkit.getOnlinePlayers()) if (p != s && (!isVanished(p) || s.hasPermission("mtc.admin"))) opts.add(p.getName());
         } else if (InvSee.is(c)) {   // /invsee <player> [edit]
-            if (args.length == 1) for (Player p : Bukkit.getOnlinePlayers()) opts.add(p.getName());
+            if (args.length == 1) { for (Player p : Bukkit.getOnlinePlayers()) opts.add(p.getName()); if (!last.isEmpty()) for (String n : invSee.names()) if (!opts.contains(n)) opts.add(n); }   // offline names once a letter is typed
             else if (args.length == 2 && !c.equals("armorsee")) opts.add("edit");
         } else if (c.equals("rec") || c.equals("vanish")) {
             return out;
