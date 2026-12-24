@@ -239,7 +239,7 @@ function renderThanks({ title, players }) {
     const x = Math.round(P + (i % cols) * tw), y = P + 100 + Math.floor(i / cols) * th, cx = Math.round(x + tw / 2);
     cv.rect(x + 6, y + 4, tw - 12, th - 12, C.panel); cv.frame(x + 6, y + 4, tw - 12, th - 12, 3, C.black);
     if (p.head) cv.image(p.head, Math.round(cx - p.head.w / 2), y + 8, p.head.w, p.head.h); else { cv.rect(cx - 32, y + 18, 64, 64, C.tile); cv.text('?', cx - 12, y + 36, 32, C.soft); }
-    const nm = (ascii(p.name) || '?').slice(0, 14), nw = cv.textWidth(nm, 8); cv.text(nm, Math.round(cx - nw / 2), y + 94, 8, C.ink);
+    const nm = (ascii(p.name) || '?').slice(0, 16), nw = cv.textWidth(nm, 8); cv.text(nm, Math.round(cx - nw / 2), y + 94, 8, C.ink);
   });
   const foot = list.length + ' PLAYERS  -  MC THAMIZH CREATORS', fw = cv.textWidth(foot, 8); cv.text(foot, (W - fw) / 2, H - 38, 8, C.soft);
   return encodePng(W, H, cv.px);

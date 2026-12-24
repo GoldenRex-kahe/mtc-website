@@ -236,6 +236,8 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-24** — Thank-you picture uses the same skins as the website (uploaded, Bedrock and offline too; those showed Steve)
+  and full 16-letter names. Event page: with two teams where one is much smaller (17 hiders, 1 seeker) the boxes stack.
 - **2026-12-23** — Auto off / on for the Minecraft server: new launcher `MTCLauncher.jar` 1.0.0 (`plugin/launcher`), `server/power.js`,
   AUTO OFF / ON card in Server control. Off by default. Plugin 1.8.9 sends the real number of people online (vanished admins too).
   `build.bat` builds both jars.

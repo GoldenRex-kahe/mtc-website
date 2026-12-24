@@ -550,19 +550,17 @@ function endCard(e) {
 }
 // second embed after the "event ended" card: a picture with every participant's head and a thank-you
 async function thanksCard(e) {
-  const names = [...new Set(pubEvent(e).participants.map(p => p.name).filter(Boolean))];
+  const parts = new Map(); for (const p of pubEvent(e).participants) if (p.name && !parts.has(p.name)) parts.set(p.name, p);
+  const names = [...parts.keys()];
   if (!names.length) return null;
-  const players = await Promise.all(names.map(async name => {
+  // the same skin as on the website (uploaded, Java, Bedrock or offline); the Java skin by name only if that one cannot be read
+  const players = await Promise.all([...parts.values()].map(async p => {
     let head = null;
-    try {
-      if (/^\w{3,16}$/.test(name)) {
-        const file = path.join(SKIN_CACHE, name.toLowerCase() + '.png'); let buf = null;
-        try { buf = fs.readFileSync(file); } catch {}
-        if (!buf) { buf = await mojangSkin(name).catch(() => null); if (buf) try { fs.writeFileSync(file, buf); } catch {} }
-        head = statusCard.headOf(buf);
-      }
-    } catch {}
-    return { name, head };
+    for (const src of [p.skin, /^\w{3,16}$/.test(p.name) && '/api/skin/' + p.name]) {
+      if (head || !src || !src.startsWith('/')) continue;
+      try { head = statusCard.headOf(await ownGet(src)); } catch {}
+    }
+    return { name: p.name, head };
   }));
   const buf = statusCard.renderThanks({ title: e.title, players });
   const embed = { author: { name: 'MTC EVENT · 💛 THANK YOU', icon_url: cfg.publicUrl + '/assets/logo.png' }, title: `Thank you, players of ${e.title}!`.slice(0, 256),
