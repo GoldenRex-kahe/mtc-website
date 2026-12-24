@@ -104,6 +104,7 @@ final class DriveBackup {
         String err = s(state, "lastError"); if (!err.isEmpty()) q.append("&bkerr=").append(enc(err.length() > 190 ? err.substring(0, 190) : err));
         if (busy()) q.append("&bkbusy=1&bkprog=").append(enc(progress));
         if (state.has("lastName")) q.append("&bkname=").append(enc(s(state, "lastName")));
+        if (state.has("offId")) q.append("&offid=").append(enc(s(state, "offId"))).append("&offok=").append(state.get("offOk").getAsBoolean() ? 1 : 0);
         try { q.append("&disk=").append(serverRoot().toFile().getUsableSpace()); } catch (Exception ignored) {}   // free disk space, for the website's low-disk alert
         return q.toString();
     }
@@ -207,7 +208,11 @@ final class DriveBackup {
         return safe(prefix) + (ev.isEmpty() ? "" : " - " + ev + (day > 0 ? " Day " + day : "")) + " - " + NICE.format(java.time.Instant.ofEpochMilli(at)) + " IST (" + safe(reason) + ").zip";
     }
 
-    void run(CommandSender who, String reason) {
+    void run(CommandSender who, String reason) { run(who, reason, "", ""); }
+    private static final String AUTO_OFF = "before auto off";
+    /** the backup the website asks for just before it turns Minecraft off: its own Drive folder, only the newest is kept */
+    void runBeforeOff(String cmdId, String folderId) { run(Bukkit.getConsoleSender(), AUTO_OFF, cmdId, folderId); }
+    private void run(CommandSender who, String reason, String offId, String offFolder) {
         if (!linked()) { tell(who, "§cGoogle Drive is not linked yet: /mtcserver backup link"); return; }
         if (!running.compareAndSet(false, true)) { tell(who, "§eA backup is already running: " + progress); return; }
         // 1) on the main thread: save the worlds and pause auto-save while they are copied
@@ -234,8 +239,8 @@ final class DriveBackup {
                 progress = "zipping"; if (whole) zipServer(worlds, zip, at); else zipWorlds(worlds, zip);
                 Bukkit.getScheduler().runTask(plugin, () -> auto.forEach(World::setAutoSave));   // copying is done: auto-save back on
                 size = zip.length();
-                progress = "uploading 0%"; upload(zip, name, props);
-                progress = "cleaning up"; prune();
+                progress = "uploading 0%"; upload(zip, name, props, offFolder);
+                progress = "cleaning up"; if (offFolder.isEmpty()) prune(); else pruneBeforeOff(offFolder);
             } catch (Exception ex) {
                 err = ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage();
                 plugin.getLogger().warning("Backup failed: " + shortErr(err));
@@ -244,6 +249,7 @@ final class DriveBackup {
                 if (zip != null) zip.delete();
                 state.addProperty("lastAt", System.currentTimeMillis()); state.addProperty("lastError", shortErr(err));
                 if (err.isEmpty()) { state.addProperty("lastOkAt", System.currentTimeMillis()); state.addProperty("lastSize", size); state.addProperty("lastName", name); }
+                if (!offId.isEmpty()) { state.addProperty("offId", offId); state.addProperty("offOk", err.isEmpty()); }   // the website waits for this answer
                 save(); progress = ""; running.set(false);
                 final String e2 = shortErr(err); final long s2 = size;
                 tell(who, e2.isEmpty() ? "§aBackup uploaded to Google Drive (" + human(s2) + "): §f" + name : "§cBackup failed: " + e2);
@@ -337,15 +343,15 @@ final class DriveBackup {
     }
 
     /** resumable upload, in pieces, retrying a piece a few times */
-    private void upload(File f, String name, JsonObject props) throws Exception {
+    private void upload(File f, String name, JsonObject props, String into) throws Exception {
         long total = f.length();
-        JsonObject meta = new JsonObject(); meta.addProperty("name", name); JsonArray parents = new JsonArray(); parents.add(folder()); meta.add("parents", parents);
+        JsonObject meta = new JsonObject(); meta.addProperty("name", name); JsonArray parents = new JsonArray(); parents.add(into.isEmpty() ? folder() : into); meta.add("parents", parents);
         meta.add("appProperties", props); meta.addProperty("mimeType", "application/zip");
         HttpResponse<String> start = http.send(HttpRequest.newBuilder(URI.create("https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable&fields=id"))
                 .header("Authorization", "Bearer " + token()).header("Content-Type", "application/json; charset=UTF-8")
                 .header("X-Upload-Content-Type", "application/zip").header("X-Upload-Content-Length", String.valueOf(total))
                 .POST(HttpRequest.BodyPublishers.ofString(meta.toString())).timeout(Duration.ofSeconds(30)).build(), HttpResponse.BodyHandlers.ofString());
-        if (start.statusCode() == 404 && state.has("folderId")) { state.remove("folderId"); save(); throw new IOException("the Drive folder was deleted; it will be made again next time"); }
+        if (start.statusCode() == 404 && into.isEmpty() && state.has("folderId")) { state.remove("folderId"); save(); throw new IOException("the Drive folder was deleted; it will be made again next time"); }
         String session = start.headers().firstValue("Location").orElseThrow(() -> new IOException("Google did not start the upload: " + googleErr(start)));
         long sent = 0; int fails = 0; byte[] buf = new byte[CHUNK];
         try (RandomAccessFile in = new RandomAccessFile(f, "r")) {
@@ -375,12 +381,13 @@ final class DriveBackup {
     }
 
     /** the backups in the Drive folder, newest first */
-    private JsonArray list() throws Exception {
-        String q = enc("'" + folder() + "' in parents and trashed=false");
+    private JsonArray list() throws Exception { return list(""); }
+    private JsonArray list(String in) throws Exception {
+        String q = enc("'" + (in.isEmpty() ? folder() : in) + "' in parents and trashed=false");
         HttpResponse<String> r = http.send(HttpRequest.newBuilder(URI.create("https://www.googleapis.com/drive/v3/files?q=" + q
                         + "&orderBy=createdTime%20desc&pageSize=200&fields=" + enc("files(id,name,size,createdTime,mimeType,appProperties)")))
                 .header("Authorization", "Bearer " + token()).GET().timeout(Duration.ofSeconds(30)).build(), HttpResponse.BodyHandlers.ofString());
-        if (r.statusCode() == 404 && state.has("folderId")) { state.remove("folderId"); save(); return new JsonArray(); }
+        if (r.statusCode() == 404 && in.isEmpty() && state.has("folderId")) { state.remove("folderId"); save(); return new JsonArray(); }
         if (r.statusCode() >= 300) throw new IOException("could not list the backups: " + googleErr(r));
         JsonArray out = new JsonArray();
         for (JsonElement e : JsonParser.parseString(r.body()).getAsJsonObject().getAsJsonArray("files")) {
@@ -395,6 +402,17 @@ final class DriveBackup {
         int keep = keep();
         JsonArray files = list();
         for (int i = keep; i < files.size(); i++) deleteFile(s(files.get(i).getAsJsonObject(), "id"));
+    }
+
+    /** the new one is safely in Drive: the older "before auto off" backups go. Anything else in that folder is left alone. */
+    private void pruneBeforeOff(String in) throws Exception {
+        boolean newest = true;
+        for (JsonElement e : list(in)) {
+            JsonObject f = e.getAsJsonObject(); JsonElement p = f.get("appProperties");
+            if (p == null || !p.isJsonObject() || !AUTO_OFF.equals(s(p.getAsJsonObject(), "reason"))) continue;
+            if (newest) { newest = false; continue; }
+            deleteFile(s(f, "id"));
+        }
     }
 
     private void deleteFile(String id) throws Exception {

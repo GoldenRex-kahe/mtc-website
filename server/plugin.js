@@ -119,8 +119,9 @@ module.exports = function install(x) {
   on('GET', '/api/plugin/state', async (req, res, p, url) => {
     pluginAuth(req);
     const q = k => url.searchParams.get(k) || '';
+    if (!P().onSince || !P().seen || Date.now() - new Date(P().seen.at) > 4 * 60e3) P().onSince = Date.now();   // Minecraft came (back) on
     P().seen = { at: new Date().toISOString(), players: +q('players') || 0, max: +q('max') || 0, mc: q('mc').slice(0, 60), v: q('v').slice(0, 20), slug: q('event').slice(0, 80), staffOnline: +q('staff') || 0, ...(q('all') ? { all: +q('all') || 0 } : {}),
-      backup: { mode: q('bk').slice(0, 10), okAt: +q('bkok') || 0, size: +q('bksize') || 0, error: q('bkerr').slice(0, 200), busy: q('bkbusy') === '1', progress: q('bkprog').slice(0, 80), linked: q('bklinked') === '1', name: q('bkname').slice(0, 200) }, disk: +q('disk') || 0 };
+      backup: { mode: q('bk').slice(0, 10), okAt: +q('bkok') || 0, size: +q('bksize') || 0, error: q('bkerr').slice(0, 200), busy: q('bkbusy') === '1', progress: q('bkprog').slice(0, 80), linked: q('bklinked') === '1', offId: q('offid').slice(0, 40), offOk: q('offok') === '1', name: q('bkname').slice(0, 200) }, disk: +q('disk') || 0 };
     expireCmds(); onCheckIn(P().seen);
     // backups: the schedule, the Drive sign-in + folder, and buttons pressed on the website
     const ev0 = pickEvent(q('event')), wl = whitelistOf(ev0);
@@ -130,11 +131,11 @@ module.exports = function install(x) {
     const whitelist = wl ? { on: true, v: wl.v, msg: wl.msg, ...(q('wlv') === wl.v ? {} : { players: wl.players }) } : { on: false };
     // server slots = players registered for the event (not rejected / cancelled) + extra names + staff; 0 = leave the server's own setting
     const slots = ev0 ? D().registrations.filter(r => r.eventId === ev0.id && !['rejected', 'cancelled', 'withdrawn', 'removed'].includes(r.status)).length + (ev0.wlExtra || []).length + staff.names.length : 0;
-    return { ...stateOf(ev0), whitelist, staff, slots, ...hooks.extra(), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, uuid: c.uuid, snap: c.snap, name: c.name, by: c.by })) };
+    return { ...stateOf(ev0), whitelist, staff, slots, ...hooks.extra(), backup: backupCfg() || undefined, drive: driveForPlugin(), commands: CMDS().map(c => ({ id: c.id, type: c.type, fileId: c.fileId, folder: c.folder, uuid: c.uuid, snap: c.snap, name: c.name, by: c.by })) };
   });
 
   // auto off after an event, auto on before the next one (needs the launcher in the panel)
-  const power = require('./power')({ on, D, P, store, cfg, err, readBody, needAdmin, evBy, sessionOf, pluginAuth, pickEvent, stateOf, whenDay, time, clean });
+  const power = require('./power')({ on, D, P, store, cfg, err, readBody, needAdmin, evBy, sessionOf, pluginAuth, pickEvent, stateOf, alertStaff, whenDay, time, clean, backupBeforeOff, driveLinked: () => !!DR().refreshToken });
 
   // ---- admin
   on('GET', '/api/admin/plugin', async (req, res, p, url) => {
@@ -217,10 +218,22 @@ module.exports = function install(x) {
   async function listBackups(force) {
     const d = DR(); if (!d.refreshToken || !d.folderId) return [];
     if (!force && listCache && listCache.folder === d.folderId && Date.now() - listCache.at < 30e3) return listCache.files;
-    const q = encodeURIComponent(`'${d.folderId}' in parents and trashed=false`);
-    const j = await gApi(`/files?q=${q}&orderBy=createdTime%20desc&pageSize=200&fields=${encodeURIComponent('files(id,name,size,createdTime,mimeType,appProperties)')}`);
-    const files = (j.files || []).filter(f => /\.zip$/i.test(f.name) || f.mimeType === 'application/zip').map(f => ({ id: f.id, name: f.name, size: +f.size || 0, at: f.createdTime, ...(f.appProperties || {}) }));
+    const inAuto = d.offFolderId && d.offParent === d.folderId;
+    const q = encodeURIComponent(`(${inAuto ? `'${d.offFolderId}' in parents or ` : ''}'${d.folderId}' in parents) and trashed=false`);
+    const j = await gApi(`/files?q=${q}&orderBy=createdTime%20desc&pageSize=200&fields=${encodeURIComponent('files(id,name,size,createdTime,mimeType,appProperties,parents)')}`);
+    const files = (j.files || []).filter(f => /\.zip$/i.test(f.name) || f.mimeType === 'application/zip').map(f => ({ id: f.id, name: f.name, size: +f.size || 0, at: f.createdTime, ...(f.appProperties || {}), ...(inAuto && (f.parents || []).includes(d.offFolderId) ? { beforeOff: true } : {}) }));
     listCache = { folder: d.folderId, at: Date.now(), files }; return files;
+  }
+
+  // the backup just before Minecraft is turned off. auto = after an event: it goes to its own folder inside the backup folder,
+  // where the plugin keeps only the newest one. Turned off by hand: a normal backup in the normal folder.
+  const OFF_FOLDER = 'Before auto off (newest only)';
+  async function backupBeforeOff(auto) {
+    if (!auto) return addCommand({ type: 'offbackup', folder: '', by: 'Turn off now' }).id;
+    const d = DR(), parent = await ensureFolder(); let ok = false;
+    if (d.offFolderId && d.offParent === parent) { try { const f = await gApi(`/files/${d.offFolderId}?fields=id,trashed`); ok = !f.trashed; } catch (x) { if (x.status !== 404) throw x; } }
+    if (!ok) { const f = await gApi('/files?fields=id', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: OFF_FOLDER, parents: [parent], mimeType: 'application/vnd.google-apps.folder' }) }); d.offFolderId = f.id; d.offParent = parent; listCache = null; store.save(); }
+    return addCommand({ type: 'offbackup', folder: d.offFolderId, by: 'Auto off' }).id;
   }
 
   // ---- problem alerts to the staff channel (Discord), each once until it is fixed; a green note when it is fixed
@@ -267,7 +280,8 @@ module.exports = function install(x) {
       const c = backupCfg(), b = (s && s.backup) || {};
       if (c && c.enabled && live(s) && b.linked && b.okAt) {
         const every = c.mode === 'times' ? 24 : c.everyHours;
-        if (every > 0 && Date.now() - b.okAt > (every * 2 + 0.5) * 3600e3)
+        // the time Minecraft was off does not count: no backup can be made then
+        if (every > 0 && Date.now() - Math.max(b.okAt, P().onSince || Date.now()) > (every * 2 + 0.5) * 3600e3)
           problem('overdue', 'Backups are overdue', `The schedule is ${c.mode === 'times' ? 'every day at ' + c.times.join(', ') : 'every ' + every + ' h'}, but the last good backup was **${ago(b.okAt)} ago**.`);
       }
       if (DR().refreshToken && (!h.driveCheckAt || Date.now() - h.driveCheckAt > 3600e3)) { h.driveCheckAt = Date.now(); gToken().catch(() => {}); }

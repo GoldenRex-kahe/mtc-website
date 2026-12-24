@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path');
 const MIN = 60e3, ENDED = ['completed', 'unsuccessful', 'cancelled'];
 
 module.exports = function install(x) {
-  const { on, D, P, store, cfg, err, readBody, needAdmin, evBy, sessionOf, pluginAuth, pickEvent, stateOf, whenDay, time, clean } = x;
+  const { on, D, P, store, cfg, err, readBody, needAdmin, evBy, sessionOf, pluginAuth, pickEvent, stateOf, alertStaff = () => {}, whenDay, time, clean, backupBeforeOff = async () => '', driveLinked = () => false } = x;
   const JAR = path.join(__dirname, '..', 'plugin', 'MTCLauncher.jar');
   const C = () => (P().power = P().power || { on: false, before: 15, after: 60, gap: 120 });
   // the launcher's last check-in: { at, mc: off | starting | on | stopping }
@@ -43,10 +43,32 @@ module.exports = function install(x) {
     // Minecraft is running and may go off: only when the plugin says that nobody is on and no backup is being made
     const s = P().seen;
     if (!s || now - new Date(s.at) > 90e3) return r('on', 'plugin-silent');
-    if ((s.all == null ? s.players + s.staffOnline : s.all) > 0) return r('on', 'players-online');
+    if (people(s) > 0) return r('on', 'players-online');
+    if (!c.emptyAt || now - c.emptyAt < 2 * MIN) return r('on', 'just-left');   // someone may only be rejoining
     if (s.backup && s.backup.busy) return r('on', 'backup');
     if (P().restoring && now - new Date(P().restoring.at) < 15 * MIN) return r('on', 'backup');
+    // everyone has left: first a backup with today's last changes, then off
+    if (wantsBackup(s)) {
+      const k = c.bk; if (!k) return r('on', 'backup-first');
+      if (!k.ok && !k.gaveUp) return r('on', 'backup-first');
+    }
     return r('off', 'off');
+  }
+  const people = s => (s.all == null ? s.players + s.staffOnline : s.all);
+  const wantsBackup = s => { const v = String(s.v || '').split('.').map(Number); return C().backup !== false && driveLinked() && (v[0] > 1 || v[1] >= 9); };
+  /** on every check-in of the launcher: asks for the backup before turning off, and follows it. Two tries, then off anyway (the worlds are saved on the server too). */
+  function followBackup(d, now = Date.now()) {
+    const c = C(), s = P().seen;
+    if (!['backup-first', 'backup', 'plugin-silent', 'off'].includes(d.why)) { if (c.bk) { delete c.bk; store.save(); } return; }   // someone is back or an event is near: make a new one later
+    if (d.why !== 'backup-first') return;
+    let k = c.bk;
+    if (k && k.id && s.backup.offId === k.id) { if (s.backup.offOk) k.ok = true; else k.failed = true; }
+    else if (k && !k.busy && now - k.at > 11 * MIN) k.failed = true;   // never picked up
+    if (k && k.ok) return store.save();
+    if (k && k.failed && k.tries >= 2) { k.gaveUp = true; store.save(); return alertStaff('system', { title: '⚠️ Turned off without a new backup', text: 'The backup before auto off failed twice, so Minecraft is turned off without it. The worlds are saved on the server as always.', color: 0xa63a2b, tab: 'backups' }); }
+    if (k && !k.failed) return;
+    k = c.bk = { at: now, tries: k ? k.tries + 1 : 1, busy: true }; store.save();
+    backupBeforeOff(!c.offNow).then(id => { k.id = id; }, () => { k.failed = true; }).finally(() => { k.busy = false; store.save(); });
   }
 
   function texts(slug, d) {
@@ -67,19 +89,23 @@ module.exports = function install(x) {
     const q = k => url.searchParams.get(k) || '', slug = q('event').slice(0, 80), c = C();
     P().launcher = { at: new Date().toISOString(), mc: MC.includes(q('mc')) ? q('mc') : 'off', v: q('v').slice(0, 20), slug };
     if (q('manual') === '1') { c.keepUntil = Date.now() + 120 * MIN; delete c.offNow; store.save(); }   // "start" typed in the panel console
-    const d = decide(slug);
+    const s = P().seen, n = s ? people(s) : 0;
+    if (!['on', 'stopping'].includes(P().launcher.mc) || n > 0) c.emptyAt = 0; else if (!c.emptyAt) c.emptyAt = Date.now();
+    let d = decide(slug); followBackup(d); if (P().launcher.mc === 'off' && c.bk) { delete c.bk; store.save(); }
+    d = decide(slug);
     return { want: d.want, why: d.why, onAt: d.want === 'off' && d.onAt ? +new Date(d.onAt) : 0, ...texts(slug, d) };
   });
 
   const view = () => {
     const l = P().launcher || null, slug = (l && l.slug) || (P().seen && P().seen.slug) || '', c = C(), d = decide(slug);
-    return { on: !!c.on, before: c.before, after: c.after, gap: c.gap, jar: fs.existsSync(JAR), launcher: l, connected: !!launcher(), decision: d, motd: texts(slug, d).motd };
+    return { on: !!c.on, backup: c.backup !== false, drive: driveLinked(), before: c.before, after: c.after, gap: c.gap, jar: fs.existsSync(JAR), launcher: l, connected: !!launcher(), decision: d, motd: texts(slug, d).motd };
   };
   on('PUT', '/api/admin/plugin/power', async req => {
     needAdmin(req); const b = await readBody(req), c = C();
     const num = (v, lo, hi, name) => { const n = Number(v); if (!Number.isInteger(n) || n < lo || n > hi) throw err(400, `${name} must be a whole number from ${lo} to ${hi}.`); return n; };
     const next = { before: b.before === undefined ? c.before : num(b.before, 5, 180, 'Minutes before opening'), after: b.after === undefined ? c.after : num(b.after, 5, 1440, 'Minutes after closing') };
     Object.assign(c, next);
+    if (b.backup !== undefined) c.backup = !!b.backup;
     if (b.on !== undefined) { if (b.on && !c.on) c.since = Date.now(); c.on = !!b.on; delete c.offNow; }
     store.save(); return { ok: true, power: view() };
   });
@@ -101,5 +127,5 @@ module.exports = function install(x) {
     res.writeHead(200, { 'Content-Type': 'application/java-archive', 'Content-Disposition': 'attachment; filename="MTCLauncher.jar"', 'Cache-Control': 'no-store' });
     res.end(fs.readFileSync(JAR));
   });
-  return { view, standby, decide, slugOf: () => (P().launcher && P().launcher.slug) || '' };
+  return { view, standby, decide, followBackup, slugOf: () => (P().launcher && P().launcher.slug) || '' };
 };

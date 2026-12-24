@@ -505,6 +505,11 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
                     else if (backup.busy()) ack(id, false, "Busy: " + backup.progress);
                     else { backup.run(Bukkit.getConsoleSender(), "by " + (by.isEmpty() ? "website" : by)); ack(id, true, "Backup started."); }
                     break;
+                case "offbackup":   // Minecraft is about to be turned off by the website
+                    if (!backup.linked()) ack(id, false, "Google Drive is not linked on the server.");
+                    else if (backup.busy()) ack(id, false, "Busy: " + backup.progress);
+                    else { backup.runBeforeOff(id, str(c, "folder")); ack(id, true, "Backup before turning off started."); }
+                    break;
                 case "restore": backup.restore(id, str(c, "fileId"), str(c, "name"), by); break;
                 case "delete": backup.delete(id, str(c, "fileId")); break;
                 case "list": backup.reportList(); ack(id, true, "Listed."); break;

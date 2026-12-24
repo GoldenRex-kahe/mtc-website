@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-23 (plugin 1.8.9)
+Last updated: 2026-12-23 (plugin 1.9.0)
 
 ---
 
@@ -176,6 +176,9 @@ Console & restarts), Bot profile · **WEBSITE** Community, Popup & theme · **SY
   `GET /api/plugin/power` (`server/power.js`) every 20 s. Default: on 15 min before an opening, off 60 min after closing, not when
   the next opening is under 2 h away, anyone is online or a backup runs. While off it shows the MOTD (Java and Geyser) and
   the site counts the server as offline without a "server is offline" alert. No answer from the website = Minecraft starts or stays on.
+  Before it turns off (2 min after the last person left) the plugin makes a backup in the Drive subfolder "Before auto off (newest
+  only)"; the previous one is deleted once the new one is uploaded. TURN MINECRAFT OFF NOW makes a normal backup instead. Two failed
+  tries = off without it, with a staff alert.
   Settings: Admin → MC Server → Server & whitelist. Panel **Stop** ends the launcher too, so nothing starts by itself then.
 - **Moderation and server control** (with the plugin): warn/mute/kick/ban, IP ban, website block, DMs, history, rules,
   live players, console, restarts, game log (like CoreProtect; to Discord for good, last 3000 on the site), PvP/mob log,
@@ -236,6 +239,8 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-24** — Plugin 1.9.0: a backup before every auto off, in its own Drive folder with only the newest kept. "Backups are
+  overdue" no longer counts the time Minecraft was off (it fired when the server came back on in the morning).
 - **2026-12-24** — Thank-you picture uses the same skins as the website (uploaded, Bedrock and offline too; those showed Steve)
   and full 16-letter names. Event page: with two teams where one is much smaller (17 hiders, 1 seeker) the boxes stack.
 - **2026-12-23** — Auto off / on for the Minecraft server: new launcher `MTCLauncher.jar` 1.0.0 (`plugin/launcher`), `server/power.js`,
