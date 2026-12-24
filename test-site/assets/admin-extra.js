@@ -586,6 +586,28 @@
       out += part.split('\n').map(x => `<span style="color:${col}${b ? ';font-weight:700' : ''}">${esc(x)}</span>`).join('<br>');
     }
     return out; };
+  // AUTOMATIC MESSAGES & CHECKS (server/autopilot.js)
+  async function autoCard(box) {
+    let a, meta; try { [a, meta] = await Promise.all([api('/api/admin/autopilot'), api('/api/admin/discord/meta').catch(() => ({ channels: [] }))]); } catch (x) { box.innerHTML = `<p class="msg err">${esc(x.message)}</p>`; return; }
+    const known = !a.settings.channel || meta.channels.some(c => c.id === a.settings.channel), bad = a.next ? a.next.checks.filter(c => !c.ok).length : 0, q = s => box.querySelector(s);
+    box.innerHTML = `<div class="card" style="background:#0d0804;margin:12px 0"><b>AUTOMATIC MESSAGES & CHECKS</b>
+      <label for="ap_ch" style="margin-top:10px">Discord channel for players</label>
+      <select id="ap_ch"><option value="">Off: post nothing for players</option>${known ? '' : `<option value="${esc(a.settings.channel)}" selected>The saved channel</option>`}${meta.channels.map(c => `<option value="${c.id}"${c.id === a.settings.channel ? ' selected' : ''}>${c.news ? '📢' : '#'} ${esc(c.name)}</option>`).join('')}</select>
+      <div style="display:grid;gap:6px;margin-top:10px">
+        <label class="check" style="margin:0"><input type="checkbox" style="flex:none" id="ap_power"${a.settings.power ? ' checked' : ''}> Tell players when the server is starting</label>
+        <label class="check" style="margin:0"><input type="checkbox" style="flex:none" id="ap_recap"${a.settings.recap ? ' checked' : ''}> Post a recap picture with the best moments after each day</label>
+        <label class="check" style="margin:0"><input type="checkbox" style="flex:none" id="ap_remind"${a.settings.remind ? ' checked' : ''}> DM players 30 minutes before each later day of an event</label>
+        <label class="check" style="margin:0"><input type="checkbox" style="flex:none" id="ap_staffPower"${a.settings.staffPower ? ' checked' : ''}> Tell staff when Minecraft starts and turns off</label>
+        <label class="check" style="margin:0"><input type="checkbox" style="flex:none" id="ap_start"${a.settings.start ? ' checked' : ''}> Alert staff if Minecraft is not ready 5 minutes before opening, or stops during the event</label>
+        <label class="check" style="margin:0"><input type="checkbox" style="flex:none" id="ap_check"${a.settings.check ? ' checked' : ''}> Check everything about an hour before opening and tell staff</label>
+        <label class="check" style="margin:0"><input type="checkbox" style="flex:none" id="ap_backupTest"${a.settings.backupTest ? ' checked' : ''}> Check once a week that the newest backup is not broken</label>
+      </div>
+      <div class="row" style="gap:6px;margin-top:10px"><button class="btn sm" type="button" id="ap_save">SAVE</button><button class="btn grey sm" type="button" id="ap_bk"${a.testing ? ' disabled' : ''}>CHECK BACKUP NOW</button>${a.recap && a.recap.moments ? '<a class="btn grey sm" href="/api/admin/autopilot/recap.png" target="_blank" rel="noopener">SEE LAST RECAP</a>' : ''}</div>
+      ${a.backup ? `<p class="small" style="margin:10px 0 0;overflow-wrap:anywhere">${a.backup.ok ? '✅' : '⚠️'} Backup checked ${esc(fmt(new Date(a.backup.at).toISOString()))}: ${esc(a.backup.text)}</p>` : ''}
+      ${a.next ? `<details style="margin-top:10px"${bad ? ' open' : ''}><summary class="small"><b>READY FOR ${esc(a.next.title)}?</b> ${bad ? bad + ' to fix' : 'All good'}</summary><div class="small" style="margin-top:6px;line-height:1.8">${[...a.next.checks].sort((x, y) => x.ok - y.ok).map(c => `<div>${c.ok ? '✅' : '⚠️'} ${esc(c.text)}</div>`).join('')}</div></details>` : ''}</div>`;
+    q('#ap_save').onclick = () => api('/api/admin/autopilot', { method: 'PUT', body: { channel: q('#ap_ch').value, ...Object.fromEntries(['power', 'recap', 'remind', 'staffPower', 'start', 'check', 'backupTest'].map(k => [k, q('#ap_' + k).checked])) } }).then(() => { toast('Saved.'); autoCard(box); }).catch(x => toast(x.message, true));
+    q('#ap_bk').onclick = e => { e.target.disabled = true; e.target.textContent = 'CHECKING...'; api('/api/admin/autopilot/backup', { method: 'POST', body: {} }).then(r => { toast(r.result.ok ? 'The newest backup is fine.' : 'The check failed: ' + r.result.text, !r.result.ok); autoCard(box); }).catch(x => { toast(x.message, true); autoCard(box); }); };
+  }
   async function serverControl(box) {
   if (!document.getElementById('scCss')) document.head.insertAdjacentHTML('beforeend', `<style id="scCss">
     .sc-setup summary{cursor:pointer;padding:6px 0;font-family:var(--display);font-size:12px;letter-spacing:.04em}
@@ -656,6 +678,7 @@
             <li>Restart the server in the panel. This card shows the launcher within a minute.</li>
             <li>Then press <b>ENABLE</b>.</li></ol>
             <p class="soft small" style="margin:6px 0 0">Stop in the panel turns everything off, also the message and the auto start. Leave it running.</p></details></div>`; })()}
+      <div id="ap_box"></div>
       ${evs.length ? `<label>Open or close by hand</label><div class="list">${evs.map(e => `<div class="item"><div class="grow"><b>${esc(e.title)}</b> <span class="soft small">${esc(e.status)}${e.hours ? ' · ' + esc(e.hours) : ' · no daily hours'}</span></div>
         <div class="row" style="gap:6px">${[['auto', 'AUTO'], ['open', 'OPEN NOW'], ['closed', 'CLOSE NOW']].map(([v, l]) => `<button class="btn sm ${e.control === v ? '' : 'grey'}" type="button" data-sc="${esc(e.id)}" data-v="${v}">${l}</button>`).join('')}</div></div>`).join('')}</div>
         <p class="soft small">AUTO follows the daily hours (and keeps the server closed while the event is not Live). OPEN NOW and CLOSE NOW stay until you press AUTO again.</p>` : ''}
@@ -685,6 +708,7 @@
       api('/api/admin/events/' + b.dataset.sc + '/server-control', { method: 'PUT', body: { control: b.dataset.v } })
         .then(r => { toast(b.dataset.v === 'auto' ? 'Back to the daily hours.' : r.state.open ? 'Server opened.' : 'Server closed. Players are kicked within a few seconds.'); serverControl(box); }).catch(x => toast(x.message, true));
     });
+    autoCard($('#ap_box'));
     if (d.power) {
       const times = () => ({ before: +$('#pw_before').value, after: +$('#pw_after').value, backup: $('#pw_backup').checked }), pw = (method, body, msg) => api('/api/admin/plugin/power', { method, body }).then(() => { toast(msg); serverControl(box); }).catch(x => toast(x.message, true));
       $('#pw_save').onclick = () => pw('PUT', times(), 'Saved.');

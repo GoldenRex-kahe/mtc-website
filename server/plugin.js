@@ -135,7 +135,7 @@ module.exports = function install(x) {
   });
 
   // auto off after an event, auto on before the next one (needs the launcher in the panel)
-  const power = require('./power')({ on, D, P, store, cfg, err, readBody, needAdmin, evBy, sessionOf, pluginAuth, pickEvent, stateOf, alertStaff, whenDay, time, clean, backupBeforeOff, driveLinked: () => !!DR().refreshToken });
+  const power = require('./power')({ on, D, P, store, cfg, err, readBody, needAdmin, evBy, sessionOf, pluginAuth, pickEvent, stateOf, alertStaff, whenDay, time, clean, backupBeforeOff, driveLinked: () => !!DR().refreshToken, hooks });
 
   // ---- admin
   on('GET', '/api/admin/plugin', async (req, res, p, url) => {
@@ -456,5 +456,12 @@ module.exports = function install(x) {
     expireCmds(); const cmd = { id: crypto.randomBytes(8).toString('hex'), at: new Date().toISOString(), ...c };
     CMDS().push(cmd); store.save(); return cmd;
   }
-  return { sheetUpload, driveLinked: () => !!DR().refreshToken, stateOf, pluginAuth, addCommand, hooks, pluginSeen: () => P().seen || null, standby: () => power.standby(), standbySlug: () => power.slugOf(), NO_LOG: ['GET /api/plugin/state', 'POST /api/plugin/report', 'GET /api/admin/drive'] };
+  // some bytes of a file in Drive (the weekly backup check)
+  async function readDrive(id, from, to) {
+    if (!okId(id)) throw err(400, 'Bad backup.'); if (to <= from) return Buffer.alloc(0);
+    const r = await gFetch(`${GOOG}/files/${id}?alt=media`, { headers: { Authorization: 'Bearer ' + await gToken(), Range: `bytes=${from}-${to - 1}` }, timeout: 120e3 });
+    if (r.status !== 206) { if (r.body) await r.body.cancel().catch(() => {}); throw new Error('Google Drive refused to read it (' + r.status + ')'); }
+    return Buffer.from(await r.arrayBuffer());
+  }
+  return { power, drive: { list: listBackups, read: readDrive }, sheetUpload, driveLinked: () => !!DR().refreshToken, stateOf, pluginAuth, addCommand, hooks, pluginSeen: () => P().seen || null, standby: () => power.standby(), standbySlug: () => power.slugOf(), NO_LOG: ['GET /api/plugin/state', 'POST /api/plugin/report', 'GET /api/admin/drive'] };
 };

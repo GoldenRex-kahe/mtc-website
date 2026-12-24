@@ -5,7 +5,7 @@ const fs = require('fs'), path = require('path');
 const MIN = 60e3, ENDED = ['completed', 'unsuccessful', 'cancelled'];
 
 module.exports = function install(x) {
-  const { on, D, P, store, cfg, err, readBody, needAdmin, evBy, sessionOf, pluginAuth, pickEvent, stateOf, alertStaff = () => {}, whenDay, time, clean, backupBeforeOff = async () => '', driveLinked = () => false } = x;
+  const { on, D, P, store, cfg, err, readBody, needAdmin, evBy, sessionOf, pluginAuth, pickEvent, stateOf, alertStaff = () => {}, whenDay, time, clean, backupBeforeOff = async () => '', driveLinked = () => false, hooks = {} } = x;
   const JAR = path.join(__dirname, '..', 'plugin', 'MTCLauncher.jar');
   const C = () => (P().power = P().power || { on: false, before: 15, after: 60, gap: 120 });
   // the launcher's last check-in: { at, mc: off | starting | on | stopping }
@@ -87,11 +87,14 @@ module.exports = function install(x) {
   on('GET', '/api/plugin/power', async (req, res, p, url) => {
     pluginAuth(req);
     const q = k => url.searchParams.get(k) || '', slug = q('event').slice(0, 80), c = C();
+    const from = P().launcher && P().launcher.mc;
     P().launcher = { at: new Date().toISOString(), mc: MC.includes(q('mc')) ? q('mc') : 'off', v: q('v').slice(0, 20), slug };
     if (q('manual') === '1') { c.keepUntil = Date.now() + 120 * MIN; delete c.offNow; store.save(); }   // "start" typed in the panel console
     const s = P().seen, n = s ? people(s) : 0;
     if (!['on', 'stopping'].includes(P().launcher.mc) || n > 0) c.emptyAt = 0; else if (!c.emptyAt) c.emptyAt = Date.now();
-    let d = decide(slug); followBackup(d); if (P().launcher.mc === 'off' && c.bk) { delete c.bk; store.save(); }
+    let d = decide(slug); followBackup(d);
+    const to = P().launcher.mc; if (from && from !== to && hooks.power) try { hooks.power({ from, to, decision: decide(slug), backup: !!(c.bk && c.bk.ok) }); } catch (e) { console.error('power message', e); }
+    if (P().launcher.mc === 'off' && c.bk) { delete c.bk; store.save(); }
     d = decide(slug);
     return { want: d.want, why: d.why, onAt: d.want === 'off' && d.onAt ? +new Date(d.onAt) : 0, ...texts(slug, d) };
   });
@@ -109,23 +112,24 @@ module.exports = function install(x) {
     if (b.on !== undefined) { if (b.on && !c.on) c.since = Date.now(); c.on = !!b.on; delete c.offNow; }
     store.save(); return { ok: true, power: view() };
   });
-  on('POST', '/api/admin/plugin/power', async req => {
-    needAdmin(req); const b = await readBody(req), c = C();
-    if (!['start', 'stop'].includes(b.action)) throw err(400, 'Pick start or stop.');
+  function act(action) {   // START NOW / TURN OFF NOW, also from /server in Discord
+    const c = C(); if (!['start', 'stop'].includes(action)) throw err(400, 'Pick start or stop.');
     if (!launcher()) throw err(409, 'The launcher is not connected.');
     if (!c.on) throw err(409, 'Turn auto off / on first.');
-    if (b.action === 'start') { c.keepUntil = Date.now() + 120 * MIN; delete c.offNow; }
+    if (action === 'start') { c.keepUntil = Date.now() + 120 * MIN; delete c.offNow; }
     else {
       const d = view().decision;
       if (d.why === 'open' || d.why === 'opening-soon') throw err(409, 'The server is open or opens soon. Press CLOSE NOW on the event first.');
       c.offNow = true; delete c.keepUntil;
     }
-    store.save(); return { ok: true, power: view() };
-  });
+    store.save();
+  }
+  on('POST', '/api/admin/plugin/power', async req => { needAdmin(req); act((await readBody(req)).action); return { ok: true, power: view() }; });
   on('GET', '/api/admin/plugin/launcher', async (req, res) => {
     needAdmin(req); if (!fs.existsSync(JAR)) throw err(404, 'The launcher file is missing on the website server.');
     res.writeHead(200, { 'Content-Type': 'application/java-archive', 'Content-Disposition': 'attachment; filename="MTCLauncher.jar"', 'Cache-Control': 'no-store' });
     res.end(fs.readFileSync(JAR));
   });
-  return { view, standby, decide, followBackup, slugOf: () => (P().launcher && P().launcher.slug) || '' };
+  const slugOf = () => (P().launcher && P().launcher.slug) || '';
+  return { view, standby, decide, followBackup, slugOf, act, isOn: () => !!C().on, connected: () => !!launcher(), openings: () => openings(slugOf() || (P().seen && P().seen.slug) || ''), event: () => pickEvent(slugOf() || (P().seen && P().seen.slug) || '') };
 };

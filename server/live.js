@@ -8,7 +8,7 @@
 const fs = require('fs'), path = require('path'), crypto = require('crypto');
 
 module.exports = function install(x) {
-  const { on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, pluginAuth, pluginSeen, logErr, alertUser = () => {}, discord } = x;
+  const { on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, pluginAuth, pluginSeen, logErr, alertUser = () => {}, discord, dayHooks = {} } = x;
   const P = () => (D().settings.plugin = D().settings.plugin || {});
   const L = () => (P().live = P().live || {});
   const now = () => new Date().toISOString();
@@ -153,7 +153,7 @@ module.exports = function install(x) {
       mcs[n] = { name: clean(x.n).slice(0, 40), uuid: String(x.u || '').slice(0, 40), be: !!x.be, at: now(), first: prev.first, s, all: x.all ? nums(x.all) : prev.all, typed };
       msDirty = true;
       const r = m && m.get(n); if (!r) continue;   // the live event: points are counted from when they first showed up in it
-      const st = statOf(r); if (!st.base) st.base = s; st.now = s; dirty = true;
+      const st = statOf(r); if (!st.base) st.base = s; st.now = s; dirty = true; if (dayHooks.stats) dayHooks.stats(e, r, s);
     }
   }
   const DEF_POINTS = { hour: 10, kill: 5, death: -2, mob: 1, adv: 3, diamond: 2, mined: 0, placed: 0, km: 1 };
@@ -199,7 +199,7 @@ module.exports = function install(x) {
       if (e && e.status === 'live') {
         const m = regsByName(e), dk = dayKey(t);
         for (const p of live.players) { const r = m.get(low(p.n)); if (!r) continue;
-          const s = statOf(r); s.play += gap; s.days[dk] = (s.days[dk] || 0) + gap; s.last = now();
+          const s = statOf(r); s.play += gap; s.days[dk] = (s.days[dk] || 0) + gap; s.last = now(); if (dayHooks.play) dayHooks.play(e, r, gap);
           if (r.status === 'approved' && r.attended === undefined) { r.attended = true; r.attendedAuto = true; }
           dirty = true; }
       }
@@ -224,6 +224,7 @@ module.exports = function install(x) {
       if (ev.t === 'death' && e && e.status === 'live') {   // kills and deaths for the leaderboard
         const m = regsByName(e), v = m.get(low(ev.p)), k = ev.killer && m.get(low(ev.killer));
         if (v) { statOf(v).deaths++; dirty = true; } if (k && k !== v) { statOf(k).kills++; dirty = true; }
+        if (dayHooks.death) dayHooks.death(e, ev, v, k);
       } else if (ev.t === 'report') {
         const rep = { id: crypto.randomBytes(5).toString('hex'), from: clean(ev.p).slice(0, 40), target: clean(ev.target).slice(0, 40), reason: clean(ev.reason).slice(0, 300), loc: clean(ev.loc).slice(0, 80), at: now() };
         const l = L().reports = L().reports || []; l.unshift(rep); l.splice(100); store.save();

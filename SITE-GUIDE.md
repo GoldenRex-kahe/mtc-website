@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-23 (plugin 1.9.0)
+Last updated: 2026-12-23 (plugin 1.9.1)
 
 ---
 
@@ -180,6 +180,15 @@ Console & restarts), Bot profile · **WEBSITE** Community, Popup & theme · **SY
   only)"; the previous one is deleted once the new one is uploaded. TURN MINECRAFT OFF NOW makes a normal backup instead. Two failed
   tries = off without it, with a staff alert.
   Settings: Admin → MC Server → Server & whitelist. Panel **Stop** ends the launcher too, so nothing starts by itself then.
+- **Automatic messages and checks** (`server/autopilot.js`, card in Admin → MC Server → Server & whitelist, a switch for each):
+  "server is starting" for players and a day recap picture (both only when a channel for players is picked there; default off),
+  a DM 30 min before day 2 and later (needs daily hours; day 1 has the 1 h / 10 min reminders), staff messages when Minecraft
+  starts / turns off, a staff alert when it is not ready 5 min before opening or stays down 4 min while open, a check about 1 h
+  before every opening, and a weekly check of the newest backup (`server/backupcheck.js` reads parts of the zip in Drive: file
+  list, every `level.dat`, 12 random files; it is not a full restore). Not while an event is open.
+  Recap: collected in `settings.plugin.auto.recaps` from the plugin's live data (registered players only), posted 2 min after the
+  daily hours end, or when an event without daily hours is completed. Needs 2+ players. SEE LAST RECAP shows it any time.
+  Discord: `/server action:` Status / Start / Stop for admins (same rules as the buttons on the site).
 - **Moderation and server control** (with the plugin): warn/mute/kick/ban, IP ban, website block, DMs, history, rules,
   live players, console, restarts, game log (like CoreProtect; to Discord for good, last 3000 on the site), PvP/mob log,
   combat tag + anti-logout, every Minecraft statistic per player (admins only, searchable), death inventories in detail
@@ -239,6 +248,8 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-24** — Automatic messages and checks (`server/autopilot.js`, `server/backupcheck.js`), day recap picture
+  (`renderRecap` in `statuscard.js`) and `/server action:` for admins. Plugin 1.9.1 sends weapon, distance and health with each kill.
 - **2026-12-24** — Plugin 1.9.0: a backup before every auto off, in its own Drive folder with only the newest kept. "Backups are
   overdue" no longer counts the time Minecraft was off (it fired when the server came back on in the morning).
 - **2026-12-24** — Thank-you picture uses the same skins as the website (uploaded, Bedrock and offline too; those showed Steve)

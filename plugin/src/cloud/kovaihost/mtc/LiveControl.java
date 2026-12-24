@@ -377,7 +377,14 @@ final class LiveControl implements Listener {
     @EventHandler(priority = EventPriority.MONITOR)
     public void onDeath(PlayerDeathEvent e) {
         JsonObject o = new JsonObject(); o.addProperty("t", "death"); o.addProperty("p", e.getEntity().getName());
-        Player k = e.getEntity().getKiller(); if (k != null) o.addProperty("killer", k.getName()); event(o);
+        Player k = e.getEntity().getKiller(); if (k != null) {   // details for the day recap (best moments)
+            o.addProperty("killer", k.getName()); o.addProperty("hp", Math.round(k.getHealth() * 10) / 10.0);
+            org.bukkit.Material hand = k.getInventory().getItemInMainHand().getType(); o.addProperty("weapon", hand.isAir() ? "bare hands" : GameLog.nice(hand));
+            boolean shot = e.getEntity().getLastDamageCause() instanceof org.bukkit.event.entity.EntityDamageByEntityEvent
+                    && ((org.bukkit.event.entity.EntityDamageByEntityEvent) e.getEntity().getLastDamageCause()).getDamager() instanceof org.bukkit.entity.Projectile;
+            if (shot && k.getWorld().equals(e.getEntity().getWorld())) { o.addProperty("shot", true); o.addProperty("dist", Math.round(k.getLocation().distance(e.getEntity().getLocation()))); }
+        }
+        event(o);
     }
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBreak(BlockBreakEvent e) {

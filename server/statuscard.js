@@ -244,4 +244,25 @@ function renderThanks({ title, players }) {
   const foot = list.length + ' PLAYERS  -  MC THAMIZH CREATORS', fw = cv.textWidth(foot, 8); cv.text(foot, (W - fw) / 2, H - 38, 8, C.soft);
   return encodePng(W, H, cv.px);
 }
-module.exports = { render, renderThanks, headOf, decodePng, encodePng };
+// the day recap: totals, then one box per moment (head, what, who, how much)
+function renderRecap({ title, day, days, moments, totals }) {
+  const W = 960, P = 28, inner = W - P * 2, GAP = 12, cw = (inner - GAP) / 2, ch = 112, rows = Math.ceil(moments.length / 2);
+  const H = P + 100 + 88 + rows * (ch + GAP) + 44, cv = canvas(W, H, C.bg), GOLD = hex('#f2c230'), GOLDD = hex('#7a5a12'); cv.fill();
+  cv.frame(0, 0, W, H, 4, C.black); cv.frame(4, 4, W - 8, H - 8, 3, GOLDD);
+  const mid = (s, y, size, c) => cv.text(s, Math.round((W - cv.textWidth(s, size)) / 2), y, size, c);
+  mid(day ? `DAY ${day} RECAP` : 'EVENT RECAP', P + 6, 32, GOLD); mid(ascii(title).toUpperCase().slice(0, 44) + (day && days ? ` - ${day}/${days}` : ''), P + 54, 16, C.ink);
+  let y = P + 92; const tw = (inner - GAP * (totals.length - 1)) / totals.length;
+  totals.forEach(([l, v], i) => { const x = Math.round(P + i * (tw + GAP)); cv.rect(x, y, tw, 72, C.tile); cv.frame(x, y, tw, 72, 3, C.black); cv.text(l, x + 16, y + 14, 8, C.soft); cv.text(v, x + 16, y + 34, 24, C.ink); });
+  y += 88;
+  moments.forEach((m, i) => {
+    const alone = i === moments.length - 1 && i % 2 === 0, x = Math.round(P + (i % 2) * (cw + GAP)), yy = y + Math.floor(i / 2) * (ch + GAP), w = alone ? inner : cw, room = w - 122;
+    const fit = (s, size) => { s = ascii(s) || '?'; while (s.length > 1 && cv.textWidth(s, size) > room) s = s.slice(0, -1); return s; };
+    cv.rect(x, yy, w, ch, C.panel); cv.frame(x, yy, w, ch, 3, C.black); cv.rect(x + 3, yy + 3, 5, ch - 6, GOLDD);
+    if (m.head) cv.image(m.head, x + 18, yy + 16, m.head.w, m.head.h); else { cv.rect(x + 26, yy + 24, 64, 64, C.tile); cv.text('?', x + 46, yy + 42, 32, C.soft); }
+    cv.text(m.label, x + 110, yy + 16, 8, C.soft); cv.text(fit(m.name, 16), x + 110, yy + 34, 16, C.ink); cv.text(fit(m.value, 16), x + 110, yy + 60, 16, GOLD);
+    if (m.detail) cv.text(fit(m.detail, 8), x + 110, yy + 86, 8, C.soft);
+  });
+  mid('MC THAMIZH CREATORS', H - 32, 8, C.soft);
+  return encodePng(W, H, cv.px);
+}
+module.exports = { render, renderThanks, renderRecap, headOf, decodePng, encodePng };

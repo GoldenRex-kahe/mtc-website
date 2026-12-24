@@ -549,19 +549,20 @@ function endCard(e) {
   return { embeds: [embed], components: linkRow(btns), files };
 }
 // second embed after the "event ended" card: a picture with every participant's head and a thank-you
+async function headOfPlayer(p) {   // the 3D head for the pictures
+  let head = null;
+  for (const src of [p.skin, /^\w{3,16}$/.test(p.name) && '/api/skin/' + p.name]) {
+    if (head || !src || !src.startsWith('/')) continue;
+    try { head = statusCard.headOf(await ownGet(src)); } catch {}
+  }
+  return head;
+}
 async function thanksCard(e) {
   const parts = new Map(); for (const p of pubEvent(e).participants) if (p.name && !parts.has(p.name)) parts.set(p.name, p);
   const names = [...parts.keys()];
   if (!names.length) return null;
   // the same skin as on the website (uploaded, Java, Bedrock or offline); the Java skin by name only if that one cannot be read
-  const players = await Promise.all([...parts.values()].map(async p => {
-    let head = null;
-    for (const src of [p.skin, /^\w{3,16}$/.test(p.name) && '/api/skin/' + p.name]) {
-      if (head || !src || !src.startsWith('/')) continue;
-      try { head = statusCard.headOf(await ownGet(src)); } catch {}
-    }
-    return { name: p.name, head };
-  }));
+  const players = await Promise.all([...parts.values()].map(async p => ({ name: p.name, head: await headOfPlayer(p) })));
   const buf = statusCard.renderThanks({ title: e.title, players });
   const embed = { author: { name: 'MTC EVENT · 💛 THANK YOU', icon_url: cfg.publicUrl + '/assets/logo.png' }, title: `Thank you, players of ${e.title}!`.slice(0, 256),
     description: `**${names.length}** player${names.length === 1 ? '' : 's'} took part, and every one of them made this event what it was.\n\nThank you for the time, the builds, the fights and the stories. We hope you had fun. 💛\n\n*See you in the next MTC event!*`,
@@ -2418,13 +2419,19 @@ function autoStatusTick() {
 setInterval(() => { try { autoStatusTick(); } catch (x) { logErr('auto status', x); } }, 20e3).unref();
 setTimeout(() => { try { autoStatusTick(); } catch {} }, 5e3).unref();
 // live server control: players, moderation, event controls, game settings, stats, console, restarts, plugin auto-update (server/live.js)
-const liveCtl = require('./live')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, alertUser, logErr, discord, pluginAuth: serverPlugin.pluginAuth, pluginSeen: serverPlugin.pluginSeen });
+const dayHooks = {};   // filled by autopilot.js: what happened today, for the day recap
+const liveCtl = require('./live')({ on, D, store, cfg, err, readBody, needAdmin, evById, evBy, mcOf, alertStaff, alertUser, logErr, discord, pluginAuth: serverPlugin.pluginAuth, pluginSeen: serverPlugin.pluginSeen, dayHooks });
 liveCtl.NO_LOG.forEach(k => NO_LOG.add(k));
+// automatic messages and checks around an event day (server/autopilot.js)
+const autopilot = require('./autopilot')({ on, D, store, cfg, err, readBody, needAdmin, evById, sessionOf, teamsOf, mcOf, alertStaff, alertUser, linkRow, discord, plugin: serverPlugin, liveHooks: dayHooks, card: statusCard, headOfPlayer, playersOf: e => pubEvent(e).participants, logErr });
+serverPlugin.hooks.power = autopilot.onPower;
+autopilot.NO_LOG.forEach(k => NO_LOG.add(k));
 // Admin → MC Server → Players: CLEAR PLAYER DATA (for wiping test / bot data). Website accounts and registrations stay.
 on('POST', '/api/admin/players/clear', async req => {
   const u = needAdmin(req), b = await readBody(req);
   if (b.confirm !== 'CLEAR') throw err(400, 'Type CLEAR to confirm.');
   const out = liveCtl.clearData({ stats: !!b.stats, gamelog: !!b.gamelog, eventStats: !!b.eventStats, reports: !!b.reports, moderation: !!b.moderation });
+  if (b.eventStats) out.recaps = autopilot.clear();
   if (b.inventories) out.inventories = bridge.clearInventories();
   if (b.server) out.server = serverPlugin.addCommand({ type: 'clearplayers', by: (u && (u.name || u.un)) || 'admin' }).id;
   audit.log({ who: u, kind: 'admin', icon: '🧹', title: 'Cleared player data', details: Object.entries(out).map(([k, v]) => [k, String(v)]) });
@@ -2555,7 +2562,7 @@ const COMMANDS = [
   { name: 'skin', description: "Show a Minecraft player's skin", options: [{ type: 3, name: 'name', description: 'Minecraft username', required: true, max_length: 16 }] },
   { name: 'setmc', description: 'Set your Minecraft name (needed to register)', options: [{ type: 3, name: 'name', description: 'Java username or Bedrock gamertag', required: true, max_length: 20 },
     { type: 3, name: 'edition', description: 'Java, Offline (cracked) or Bedrock (default Java)', required: false, choices: [{ name: 'Java (premium)', value: 'java' }, { name: 'Offline / cracked Java', value: 'offline' }, { name: 'Bedrock', value: 'bedrock' }] }] },
-  { name: 'server', description: 'Server address of the event that is live now' },
+  { name: 'server', description: 'Server address of the event that is live now', options: [{ type: 3, name: 'action', description: 'Admins only: turn Minecraft on or off, or see its state', required: false, choices: [{ name: 'Status', value: 'status' }, { name: 'Start Minecraft', value: 'start' }, { name: 'Stop Minecraft', value: 'stop' }] }] },
   { name: 'apply', description: 'How to join MC Thamizh Creators' },
 ];
 const reply = (it, data, ephemeral) => fetch(`https://discord.com/api/v10/interactions/${it.id}/${it.token}/callback`, { method: 'POST', headers: { 'Content-Type': 'application/json' },
@@ -2668,6 +2675,12 @@ async function onCommand(it) {
     return reply(it, { embeds: [{ title: `⭐ Verified MTC creators (${list.length})`, color: ORANGE, url: SITE() + '/#creators',
       description: list.slice(0, 30).map(c => `• [${c.name}](${SITE()}/creator?u=${encodeURIComponent(c.username)})${c.mc ? ` · ${MC_EMOJI} ${c.mc}` : ''}`).join('\n').slice(0, 4000), footer: { text: 'MC Thamizh Creators' } }],
       components: linkRow([{ label: 'All creators', url: SITE() + '/#creators', emoji: '⭐' }]) });
+  }
+  if (cmd === 'server' && opt(it, 'action')) {
+    const action = opt(it, 'action');
+    if (!cfg.adminIds.includes(who.id) && !who.roles.some(r => cfg.adminRoleIds.includes(r))) return reply(it, note('🔒 Admins only', 'Only MTC admins can do that. Use `/server` for the address.'), true);
+    try { const text = autopilot.serverCommand(action); if (action !== 'status') audit.log({ who: { id: who.id, name: who.name, username: who.username, avatar: who.avatar, admin: true }, kind: 'admin', icon: '🖥️', title: action === 'start' ? 'Started Minecraft with /server' : 'Turned Minecraft off with /server' }); return reply(it, note('🖥️ Minecraft server', text), true); }
+    catch (x) { return reply(it, note('🖥️ Not done', x.message, 0xa63a2b), true); }
   }
   if (cmd === 'server') {
     const live = visibleEvents().filter(e => e.status === 'live' && (e.serverJava || e.serverBedrock || e.serverInfo));
