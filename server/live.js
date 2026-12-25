@@ -367,14 +367,23 @@ module.exports = function install(x) {
     if (b.ip !== undefined && b.kind !== 'mute') { rec.ip = !!b.ip; rec.ips = rec.ip ? [...new Set([...(rec.ips || []), ...(IPS()[low(rec.name)] || [])])] : []; }
     logMod({ kind: 'edit ' + (b.kind === 'mute' ? 'mute' : 'ban'), name: rec.name, reason: rec.reason, until: rec.until, by: who(u) }); store.save(); return { ok: true };
   });
+  // who can be warned / muted / banned: one line per person. The Minecraft name comes from the website account (the name in game
+  // when they are online); players without an account come last.
+  function people() {
+    const m = new Map(), onl = new Map(online() ? live.players.map(p => [low(p.n), p.n]) : []);
+    const add = (uid, un, name, mc, ed) => { const k = low(mc); if (!k || m.has(k)) return;
+      const be = ed === 'bedrock' || (mcs[k] && mcs[k].be); m.set(k, { mc: onl.get(k) || (be ? '.' + String(mc).trim().replace(/^[.*]/, '').replace(/ /g, '_') : String(mc).trim()), acc: name || un || '', un: un || '', online: onl.has(k) }); };
+    for (const [uid, u] of Object.entries(D().users)) { const c = mcOf(uid, u.username) || {}; add(uid, u.username, u.name, c.mc || u.mc, c.edition); }
+    for (const r of D().registrations) { const c = mcOf(r.userId, r.username) || {}; add(r.userId, r.username, r.name, c.mc || r.mc, c.mc ? c.edition : r.mcEdition); }
+    for (const [k, n] of [...onl, ...Object.keys(IPS()).map(k => [k, (mcs[k] && mcs[k].name) || k])]) if (!m.has(k)) m.set(k, { mc: n, acc: '', un: '', online: onl.has(k) });
+    return [...m.values()].sort((a, b) => !a.acc - !b.acc || b.online - a.online || (a.acc || a.mc).localeCompare(b.acc || b.mc)).slice(0, 1000);
+  }
   on('GET', '/api/admin/live/mod', async (req, res, p, url) => {
     needAdmin(req); const qn = low(url.searchParams.get('q') || '');
     const warnCount = {}; for (const w of WARNS()) warnCount[low(w.name)] = (warnCount[low(w.name)] || 0) + 1;
-    const e = liveEvent(), names = new Set([...live.players.map(x => x.n), ...Object.keys(IPS())]);
-    if (e) for (const r of D().registrations) if (r.eventId === e.id) { const m = (mcOf(r.userId, r.username) || {}).mc || r.mc; if (m) names.add(m); }
     const tl = x => ({ ...x, left: x.until ? Math.max(0, Math.round((new Date(x.until) - Date.now()) / 60e3)) : null, warns: warnCount[low(x.name)] || 0, ipCount: (x.ips || []).length });
     return { cfg: MODCFG(), sharing: sharing.view(), tip: TIP(), bans: activeList(BANS()).map(tl), mutes: activeList(MUTES()).map(tl), warns: WARNS().filter(w => !qn || low(w.name).includes(qn)).slice(0, 100),
-      log: LOG().filter(x => !qn || low(x.name).includes(qn)).slice(0, qn ? 200 : 60), reports: (L().reports || []).filter(r => !r.done).slice(0, 30), names: [...names].slice(0, 500) };
+      log: LOG().filter(x => !qn || low(x.name).includes(qn)).slice(0, qn ? 200 : 60), reports: (L().reports || []).filter(r => !r.done).slice(0, 30), people: people() };
   });
   on('PUT', '/api/admin/live/modcfg', async req => {
     needAdmin(req); const b = await readBody(req), c = MODCFG();

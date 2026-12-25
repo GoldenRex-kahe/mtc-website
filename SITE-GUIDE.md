@@ -199,6 +199,8 @@ Console & restarts), Bot profile · **WEBSITE** Community, Popup & theme · **SY
   respawn and 5 min after the first join; attacking ends it; optional same-killer cooldown. Mobs, falls, lava and end
   crystals still hurt. Staff alert when someone kills the same player 3 times in 10 min. Turn it off for duel / arena events.
 - **Report reminder** (card in MC Server → Moderation): a chat line about `/report` every 60 min while players are online (first after 10).
+- **Take action → Player:** one line per person, from the website accounts (`people()` in `live.js`); type the account name or the
+  Minecraft name, the Minecraft name is filled in from the account. A name that fits two people must be picked. Players without an account come last.
 - **Moderation and server control** (with the plugin): warn/mute/kick/ban, IP ban, website block, DMs, history, rules,
   live players, console, restarts, game log (like CoreProtect; to Discord for good, last 3000 on the site), PvP/mob log,
   combat tag + anti-logout, every Minecraft statistic per player (admins only, searchable), death inventories in detail
@@ -258,6 +260,7 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-25** — Moderation: the player box lists website accounts (no duplicate names) and fills in their Minecraft name.
 - **2026-12-25** — Plugin 1.9.2: spawn kill protection (`SpawnGuard.java`), possible account sharing alerts (`server/sharing.js`),
   spawn kill alert and an hourly `/report` reminder in the game chat.
 - **2026-12-24** — Automatic messages and checks (`server/autopilot.js`, `server/backupcheck.js`), day recap picture

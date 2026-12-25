@@ -1128,6 +1128,9 @@
       .lv-tag{font-size:11px;padding:1px 6px;border:1px solid #3a2a1a;background:#1f150c;margin-left:4px;white-space:nowrap}.lv-tag.ice{color:#8fd3ff;border-color:#2c5a73}.lv-tag.mute{color:#ffb14a}.lv-tag.rec{color:#ff6b5a;border-color:#7a2a22}.lv-tag.off{color:var(--soft)}
       @media(max-width:640px){.lv-pl{grid-template-columns:40px minmax(0,1fr)}.lv-pl .acts{grid-column:1/-1;justify-content:flex-start}.lv-stat b{white-space:normal}.lv-stat b small{display:block}}
       .lv-pl>div{min-width:0;overflow-wrap:anywhere}
+      .md-sug{border:3px solid #000;border-top:0;background:#0d0804;max-height:290px;overflow:auto}.md-sug[hidden]{display:none}
+      .md-sug button{display:flex;flex-wrap:wrap;gap:2px 10px;align-items:baseline;width:100%;padding:10px 12px;border:0;border-top:1px solid #2a1d12;background:none;color:inherit;font:inherit;text-align:left;cursor:pointer;overflow-wrap:anywhere}
+      .md-sug button:hover,.md-sug button.on{background:#2a1d12}.md-sug i{font-style:normal;color:#7fdc6c}
     </style>`);
     const tl = iso => new Date(iso).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
     box.innerHTML = `<div class="card accent"><div class="row"><h2 style="margin:0;flex:1">LIVE SERVER</h2><span class="badge" id="lv_badge">…</span></div>
@@ -1179,7 +1182,7 @@
         <button class="btn sm" id="sg_save" style="margin-top:10px">SAVE PROTECTION</button></div>
       <div class="lv-mod">
       <div class="card accent"><h2>TAKE ACTION</h2>
-        <div class="lv-form"><label style="grid-column:span 2">Minecraft name<input type="text" id="md_name" list="md_names" maxlength="20" placeholder="Pick or type (Bedrock names start with a dot)" autocomplete="off"><datalist id="md_names"></datalist></label>
+        <div class="lv-form"><label style="grid-column:span 2">Player<input type="text" id="md_name" maxlength="40" placeholder="Type a website account or Minecraft name" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="md_sug"><div id="md_sug" class="md-sug" role="listbox" hidden></div><span class="soft small" id="md_who"></span></label>
           <label style="grid-column:span 2">What<div class="lv-seg" id="md_kind">${['warn', 'mute', 'kick', 'ban'].map(k => `<button type="button" class="btn sm ${k === 'warn' ? '' : 'grey'}" data-mk="${k}">${k.toUpperCase()}</button>`).join('')}</div></label></div>
         <div id="md_durbox" hidden><p class="small" style="margin:12px 0 4px"><b>How long</b></p><div class="lv-seg"><button type="button" class="btn grey sm" data-md="15">15 MIN</button><button type="button" class="btn grey sm" data-md="60">1 HOUR</button><button type="button" class="btn grey sm" data-md="1440">1 DAY</button><button type="button" class="btn grey sm" data-md="10080">7 DAYS</button><button type="button" class="btn grey sm" data-md="43200">30 DAYS</button><button type="button" class="btn grey sm" data-md="0">FOR EVER</button><input type="number" id="md_min" min="0" placeholder="or minutes" style="width:130px"></div></div>
         <p class="small" style="margin:12px 0 4px"><b>Why</b> <span class="soft">(the player sees it)</span></p><div class="lv-seg"><button type="button" class="btn grey sm" data-mw="Griefing">GRIEFING</button><button type="button" class="btn grey sm" data-mw="Cheating / x-ray">CHEATING / X-RAY</button><button type="button" class="btn grey sm" data-mw="Hacked client">HACKED CLIENT</button><button type="button" class="btn grey sm" data-mw="Toxic chat">TOXIC CHAT</button><button type="button" class="btn grey sm" data-mw="Spam">SPAM</button><button type="button" class="btn grey sm" data-mw="Stealing">STEALING</button><button type="button" class="btn grey sm" data-mw="Breaking event rules">BREAKING EVENT RULES</button></div>
@@ -1327,10 +1330,21 @@
       q('#md_durbox').hidden = !(k === 'mute' || k === 'ban'); q('#md_banopts').hidden = k !== 'ban';
       const go = q('#md_go'); go.textContent = k.toUpperCase(); go.className = 'btn ' + (k === 'ban' ? 'red' : k === 'warn' ? '' : 'grey');
       q('#md_hint').textContent = k === 'warn' ? 'A big WARNING title in game and a note in their history.' : k === 'kick' ? 'They can join again straight away.' : k === 'mute' ? 'They cannot chat in game.' : 'They are kicked and cannot join until it ends.'; };
+    // the player box: website accounts, one line per person; picking one fills in their Minecraft name
+    let people = [];
+    const mcKey = n => String(n || '').trim().replace(/^[.*]/, '').replace(/ /g, '_').toLowerCase();
+    const matches = v => { v = String(v || '').trim(); const k = mcKey(v), l = v.toLowerCase(); if (!k) return []; const hit = people.find(p => p.mc === v); if (hit) return [hit];   // picked from the list
+      return people.filter(p => mcKey(p.mc) === k || (p.acc && (p.acc.toLowerCase() === l || p.un.toLowerCase() === l))); };
+    const personOf = v => { const m = matches(v); return m.length === 1 ? m[0] : null; };   // a name that fits two people is never guessed
+    const showWho = () => { const v = q('#md_name').value.trim(), p = personOf(v); q('#md_who').textContent = !v ? '' : !p ? (q('#md_sug').hidden && !matches(v).length ? 'Not in the list. The name is used as you typed it.' : 'Pick the player from the list.') : p.acc ? `${p.acc}${p.un && p.un !== p.acc ? ' (@' + p.un + ')' : ''} · Minecraft: ${p.mc}${p.online ? ' · online' : ''}` : 'No website account · Minecraft: ' + p.mc; };
+    const sug = open => { const el = q('#md_sug'), v = q('#md_name').value.trim().toLowerCase(), l = open ? people.filter(p => !v ? p.acc : [p.acc, p.un, p.mc].some(x => x.toLowerCase().includes(v))).slice(0, 30) : [];
+      el.innerHTML = l.map(p => `<button type="button" role="option" tabindex="-1" data-pick="${esc(p.mc)}"><b>${esc(p.acc || p.mc)}</b><span class="soft small">${p.acc ? esc(p.mc) : 'no website account'}</span>${p.online ? '<i class="small">● online</i>' : ''}</button>`).join('');
+      el.hidden = !l.length; q('#md_name').setAttribute('aria-expanded', String(!!l.length)); };
+    const pick = mc => { q('#md_name').value = mc; sug(false); showWho(); };
     async function loadMod() {
       if (view !== 'moderation') return;
       let m; try { m = await api('/api/admin/live/mod?q=' + encodeURIComponent(q('#md_q').value || '')); } catch (x) { return toast(x.message, true); }
-      q('#md_names').innerHTML = m.names.map(n => `<option value="${esc(n)}">`).join('');
+      people = m.people || []; showWho();
       if (!q('#md_wl').matches(':focus')) { q('#md_wl').value = m.cfg.warnLimit; q('#md_wb').value = m.cfg.warnBanMinutes; q('#md_ap').value = m.cfg.appeal || ''; }
       q('#md_reports').innerHTML = m.reports.length ? m.reports.map(r => `<div class="wb-item"><div><b>${esc(r.from)}</b> reported <b>${esc(r.target)}</b><p class="small" style="margin:4px 0 0">${esc(r.reason || '(no reason)')}</p><p class="soft small" style="margin:2px 0 0">${esc(tl(r.at))}${r.loc ? ' · ' + esc(r.loc) : ''}</p></div>
           <div class="acts"><button class="btn sm" data-fill="${esc(r.target)}" data-why="${esc(r.reason)}">ACT ON ${esc(r.target).toUpperCase()}</button><button class="btn grey sm" data-rdone="${esc(r.id)}">DONE</button></div></div>`).join('') : '<p class="soft small">No open reports. Players report with <code>/report &lt;player&gt; &lt;what happened&gt;</code>.</p>';
@@ -1355,8 +1369,19 @@
       box.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => setKind(b.dataset.mk));
       box.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { q('#md_min').value = b.dataset.md; box.querySelectorAll('[data-md]').forEach(x => x.classList.toggle('grey', x !== b)); });
       box.querySelectorAll('[data-mw]').forEach(b => b.onclick = () => { q('#md_reason').value = b.dataset.mw; });
+      q('#md_name').onfocus = () => sug(true);
+      q('#md_name').oninput = () => { sug(true); showWho(); };
+      q('#md_name').onblur = () => setTimeout(() => { sug(false); showWho(); }, 150);
+      q('#md_sug').onmousedown = ev => { ev.preventDefault(); const b = ev.target.closest('[data-pick]'); if (b) pick(b.dataset.pick); };   // before the blur; also stops the label from focusing the box again
+      q('#md_sug').onclick = ev => ev.preventDefault();
+      q('#md_name').onkeydown = ev => { const l = [...q('#md_sug').children], i = l.findIndex(x => x.classList.contains('on'));
+        if (ev.key === 'Escape') return sug(false);
+        if (ev.key === 'Enter' && i >= 0) { ev.preventDefault(); return pick(l[i].dataset.pick); }
+        if (!['ArrowDown', 'ArrowUp'].includes(ev.key) || !l.length) return; ev.preventDefault();
+        const n = (i + (ev.key === 'ArrowDown' ? 1 : i < 0 ? 0 : -1) + l.length) % l.length; l.forEach((x, j) => x.classList.toggle('on', j === n)); l[n].scrollIntoView({ block: 'nearest' }); };
       q('#md_go').onclick = () => {
-        const name = q('#md_name').value.trim(); if (!name) return toast('Type the Minecraft name.', true);
+        if (matches(q('#md_name').value).length > 1) { q('#md_name').focus(); return toast('Two players fit that name. Pick one from the list.', true); }
+        const hit = personOf(q('#md_name').value), name = hit ? hit.mc : q('#md_name').value.trim(); if (!name) return toast('Pick a player.', true);
         if ((mk === 'ban' || mk === 'mute') && q('#md_min').value === '') return toast('Pick how long.', true);
         if (mk === 'ban' && !confirm(`Ban ${name}${+q('#md_min').value ? ' for ' + q('#md_min').value + ' minutes' : ' for ever'}?`)) return;
         api('/api/admin/live/punish', { method: 'POST', body: { kind: mk, name, minutes: +q('#md_min').value || 0, reason: q('#md_reason').value, ip: q('#md_ip').checked, web: q('#md_web').checked, dm: q('#md_dm').checked } })
@@ -1366,7 +1391,7 @@
       q('#md_cfg').onclick = () => api('/api/admin/live/modcfg', { method: 'PUT', body: { warnLimit: q('#md_wl').value, warnBanMinutes: q('#md_wb').value, appeal: q('#md_ap').value } }).then(() => toast('Rules saved.')).catch(x => toast(x.message, true));
       box.addEventListener('click', ev => {
         const b = ev.target.closest('button'); if (!b) return; const ds = b.dataset;
-        if (ds.fill) { q('#md_name').value = ds.fill; q('#md_reason').value = ds.why || ''; q('#md_name').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+        if (ds.fill) { q('#md_name').value = ds.fill; showWho(); q('#md_reason').value = ds.why || ''; q('#md_name').scrollIntoView({ behavior: 'smooth', block: 'center' }); }
         if (ds.edit) { const mm = prompt(`New length for ${ds.n}, in minutes from now (0 = for ever, empty = keep):`, ''); if (mm === null) return; const r = prompt('Reason:', ds.r); if (r === null) return;
           api('/api/admin/live/edit-punish', { method: 'POST', body: { kind: ds.edit, name: ds.n, minutes: mm, reason: r } }).then(() => { toast('Changed.'); loadMod(); }).catch(x => toast(x.message, true)); }
         if (ds.unp) { const r = prompt(`Un${ds.unp} ${ds.n}? Why (for the history, optional):`, ''); if (r === null) return;
