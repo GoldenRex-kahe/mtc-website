@@ -103,6 +103,16 @@ final class LiveControl implements Listener {
         if (ticks % 30 == 3) body.add("stats", stats(ticks % 150 == 3));   // Minecraft statistics of everyone online, every minute (per block / item / mob every 5 minutes)
         Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> send(body));
     }
+    /** Bedrock: the device from Floodgate (Android, iOS, Windows...); Java: the client's name (Paper: vanilla, fabric, lunarclient...). Null when unknown. */
+    private String device(Player p) {
+        try {
+            if (!plugin.isBedrock(p)) { Object b = p.getClass().getMethod("getClientBrandName").invoke(p); return b == null ? null : b.toString(); }
+            org.bukkit.plugin.Plugin fg = Bukkit.getPluginManager().getPlugin("floodgate"); if (fg == null) return null;
+            ClassLoader cl = fg.getClass().getClassLoader(); Class<?> api = cl.loadClass("org.geysermc.floodgate.api.FloodgateApi");
+            Object fp = api.getMethod("getPlayer", UUID.class).invoke(api.getMethod("getInstance").invoke(null), p.getUniqueId()); if (fp == null) return null;
+            Object os = cl.loadClass("org.geysermc.floodgate.api.player.FloodgatePlayer").getMethod("getDeviceOs").invoke(fp); return os == null ? null : os.toString();
+        } catch (Throwable t) { return null; }
+    }
     private JsonArray players() {
         JsonArray a = new JsonArray();
         for (Player p : Bukkit.getOnlinePlayers()) {
@@ -115,6 +125,8 @@ final class LiveControl implements Listener {
             o.addProperty("gm", p.getGameMode().name()); o.addProperty("frozen", isFrozen(p)); o.addProperty("muted", muted(p) != null);
             o.addProperty("rec", rec.contains(p.getUniqueId())); o.addProperty("staff", plugin.bypass(p));
             try { if (p.getAddress() != null) o.addProperty("ip", p.getAddress().getAddress().getHostAddress()); } catch (Throwable ignored) {}   // for IP bans (alt accounts); admins only
+            try { o.addProperty("lang", p.getLocale()); } catch (Throwable ignored) {}   // language and client / device: hints for account sharing
+            String dev = device(p); if (dev != null) o.addProperty("dev", dev);
             a.add(o);
         }
         return a;
@@ -148,6 +160,7 @@ final class LiveControl implements Listener {
             JsonObject j = JsonParser.parseString(r.body()).getAsJsonObject();
             watchConsole = j.has("watchConsole") && j.get("watchConsole").getAsBoolean();
             plugin.combat.apply(j.has("combat") && j.get("combat").isJsonObject() ? j.getAsJsonObject("combat") : null);
+            plugin.guard.apply(j.has("spawn") && j.get("spawn").isJsonObject() ? j.getAsJsonObject("spawn") : null);
             if (j.has("logTypes") && j.get("logTypes").isJsonArray()) { Set<String> lt = new HashSet<>(); for (JsonElement t : j.getAsJsonArray("logTypes")) lt.add(t.getAsString()); plugin.gamelog.on = lt; }
             if (j.has("lists") && j.get("lists").isJsonObject()) { JsonObject l = j.getAsJsonObject("lists"); bans = readList(l.getAsJsonArray("bans")); mutes = readList(l.getAsJsonArray("mutes")); ipBans = readIps(l.getAsJsonArray("bans")); if (!str(l, "appeal").isEmpty()) appeal = str(l, "appeal"); listsV = str(j, "listsV"); }
             if (j.has("restarts") && j.get("restarts").isJsonArray()) { List<String> rs = new ArrayList<>(); for (JsonElement e : j.getAsJsonArray("restarts")) rs.add(e.getAsString()); restarts = rs; }

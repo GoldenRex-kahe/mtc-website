@@ -89,6 +89,34 @@ module.exports = function install(x) {
       cmds: [...new Set(String(b.cmds || '').split(/[\s,]+/).map(s => s.replace(/^\//, '').toLowerCase()).filter(s => /^[a-z0-9_:-]{1,32}$/.test(s)))].slice(0, 60) };
     store.save(); return { ok: true, combat: L().combat };
   });
+  // protection against spawn killing (the plugin does it; times in seconds, 0 = off)
+  const SPAWN = () => (L().spawn = L().spawn || { on: true, respawn: 120, first: 300, same: 0, alert: true });
+  on('PUT', '/api/admin/live/spawn', async req => {
+    needAdmin(req); const b = await readBody(req), sec = (v, d) => { const n = +v; return Number.isFinite(n) && v !== '' && v != null ? Math.max(0, Math.min(3600, Math.round(n))) : d; };
+    L().spawn = { on: !!b.on, respawn: sec(b.respawn, 120), first: sec(b.first, 300), same: sec(b.same, 0), alert: b.alert !== false };
+    store.save(); return { ok: true, spawn: L().spawn };
+  });
+  const kills = new Map();   // "killer|victim" -> times of the last kills
+  function spawnKill(ev) {
+    const k = clean(ev.killer).slice(0, 40), v = clean(ev.p).slice(0, 40), t = Date.now(); if (!SPAWN().alert || !k || !v || low(k) === low(v)) return;
+    for (const [x, l] of kills) if (t - l[l.length - 1] > 600e3) kills.delete(x);
+    const id = low(k) + '|' + low(v), l = (kills.get(id) || []).filter(x => t - x < 600e3); l.push(t); kills.set(id, l);
+    if (l.length >= 3 && once('spawnkill:' + id, 1800e3)) alertStaff('system', { title: `🗡️ Possible spawn killing: ${k}`, text: `**${k}** killed **${v}** ${l.length} times in 10 minutes. Worth a look (normal in a duel or arena event).`, fields: [{ name: 'Where', value: ev.loc ? '`' + clean(ev.loc).slice(0, 80) + '`' : '' }], color: GOLD, tab: 'server' });
+  }
+  // a reminder in the game chat every hour while players are online (the first one 10 minutes after the first player joins)
+  const TIP = () => (L().tip = L().tip || { on: true, every: 60, text: 'See something fishy? Use &e/report <player> <what happened>&f and the staff will check it.' });
+  let tipNext = 0;
+  function tipTick(t = Date.now()) {
+    const c = TIP(); if (!c.on || t - live.at > 15e3 || !live.players.some(p => !p.staff)) { tipNext = 0; return; }
+    if (!tipNext) tipNext = t + Math.min(10, c.every) * 60e3;
+    if (t >= tipNext) { tipNext = t + c.every * 60e3; act('broadcast', { kind: 'chat', text: c.text, sub: '' }, 'automatic', 'Reminder: ' + c.text.replace(/&[0-9a-fk-or]/gi, '').slice(0, 40)); }
+  }
+  setInterval(() => { try { tipTick(); } catch (e) { logErr('reminder', e); } }, 20e3).unref();
+  on('PUT', '/api/admin/live/tip', async req => {
+    needAdmin(req); const b = await readBody(req), text = clean(b.text).slice(0, 200); if (b.on && !text) throw err(400, 'Type the reminder.');
+    L().tip = { on: !!b.on, every: Math.max(5, Math.min(1440, Math.round(+b.every) || 60)), text: text || TIP().text }; tipNext = 0; store.save(); return { ok: true, tip: L().tip };
+  });
+  const sharing = require('./sharing')({ on, L, IPS, store, err, readBody, needAdmin, alertStaff, low, clean, who: u => who(u) });
   const LOG_KINDS = { join: 'Join / leave', chat: 'Chat', cmd: 'Commands', container: 'Chests & containers (taken / put)', drop: 'Drops', pickup: 'Pickups', break: 'Blocks broken', place: 'Blocks placed', bucket: 'Lava / water buckets', fire: 'Fire', sign: 'Signs', gamemode: 'Game mode', death: 'Deaths', pvp: 'PvP (who hit whom)', mob: 'Mob attacks on players', combatlog: 'Combat log outs' };
   const GFILE = path.join(cfg.DATA, 'gamelog.json');
   let glog = []; try { glog = JSON.parse(fs.readFileSync(GFILE, 'utf8')); } catch {}
@@ -192,6 +220,7 @@ module.exports = function install(x) {
     const b = await readBody(req, 512 * 1024), t = Date.now(), e = liveEvent();
     const gap = live.at ? Math.min(30, (t - live.at) / 1000) : 0;
     if (Array.isArray(b.players)) {
+      if (sharing.seen(b.players.slice(0, 300).filter(p => p && typeof p === 'object'))) dirty = true;
       for (const p of b.players.slice(0, 300)) { const ip = String(p.ip || '').slice(0, 45), k = low(p.n); if (!ip || !k) continue; const l = IPS()[k] = IPS()[k] || []; if (!l.includes(ip)) { l.unshift(ip); IPS()[k] = l.slice(0, 5); dirty = true; } }
       live.players = b.players.slice(0, 300).map(p => ({ n: clean(p.n).slice(0, 40), u: String(p.u || ''), be: !!p.be, team: clean(p.team).slice(0, 30), w: clean(p.w).slice(0, 40), x: Math.round(+p.x || 0), y: Math.round(+p.y || 0), z: Math.round(+p.z || 0),
         hp: Math.round(+p.hp || 0), food: Math.round(+p.food || 0), ping: +p.ping || 0, gm: clean(p.gm).slice(0, 12), frozen: !!p.frozen, muted: !!p.muted, rec: !!p.rec, staff: !!p.staff }));
@@ -221,6 +250,7 @@ module.exports = function install(x) {
     for (const ev of Array.isArray(b.events) ? b.events.slice(0, 500) : []) {
       if (!ev || typeof ev !== 'object') continue;
       if (ev.t === 'log') { noteLog(ev); continue; }
+      if (ev.t === 'death') spawnKill(ev);
       if (ev.t === 'death' && e && e.status === 'live') {   // kills and deaths for the leaderboard
         const m = regsByName(e), v = m.get(low(ev.p)), k = ev.killer && m.get(low(ev.killer));
         if (v) { statOf(v).deaths++; dirty = true; } if (k && k !== v) { statOf(k).kills++; dirty = true; }
@@ -238,7 +268,7 @@ module.exports = function install(x) {
     }
     live.at = t; expire();
     const v = listsV(), j = jarNow();
-    const out = { logTypes: GL().types || [], combat: COMBAT(), ok: true, actions: queue.map(a => ({ id: a.id, type: a.type, args: a.args, by: a.by })), watchConsole: live.watchUntil > t,
+    const out = { logTypes: GL().types || [], combat: COMBAT(), spawn: SPAWN(), ok: true, actions: queue.map(a => ({ id: a.id, type: a.type, args: a.args, by: a.by })), watchConsole: live.watchUntil > t,
       restarts: L().restarts || [], update: j.version ? { version: j.version, sha: j.sha } : null, spots: e ? e.spots || {} : {}, listsV: v };
     if (b.listsV !== v) out.lists = { appeal: MODCFG().appeal || '', bans: activeList(BANS()).map(x => ({ n: low(x.name), u: x.uuid || '', until: x.until || '', reason: x.reason || '', ips: x.ip ? x.ips || [] : [] })), mutes: activeList(MUTES()).map(x => ({ n: low(x.name), u: x.uuid || '', until: x.until || '', reason: x.reason || '' })) };
     return out;
@@ -259,7 +289,7 @@ module.exports = function install(x) {
     return { connected, at: live.at ? new Date(live.at).toISOString() : '', players: connected ? live.players.map(pl => { const r = m.get(low(pl.n)); return { ...pl, registered: !!r, regTeam: r ? r.team || '' : '' }; }) : [],
       perf: connected ? live.perf : null, phase: connected ? live.phase || null : null, history: live.history.slice(-720), console: url.searchParams.get('console') === '1' ? live.console.slice(-250) : undefined,
       pending: queue.map(a => ({ label: a.label, by: a.by, at: new Date(a.at).toISOString() })), results, schedule: SCHED().filter(s => !s.done).sort((a, b) => a.at.localeCompare(b.at)),
-      combat: COMBAT(), bans: activeList(BANS()), mutes: activeList(MUTES()), reports: (L().reports || []).filter(r => !r.done).slice(0, 30), restarts: L().restarts || [],
+      combat: COMBAT(), spawn: SPAWN(), bans: activeList(BANS()), mutes: activeList(MUTES()), reports: (L().reports || []).filter(r => !r.done).slice(0, 30), restarts: L().restarts || [],
       event: e ? { id: e.id, title: e.title, status: e.status, spots: e.spots || {} } : null, plugin: { version: seen && seen.v || '', site: j.version, updateReady: live.updateReady },
       allowed: L().allowedHint || ['say', 'tp', 'give', 'time', 'weather', 'gamemode', 'effect', 'clear', 'kill', 'spawnpoint', 'xp', 'tellraw', 'title', 'difficulty', 'gamerule', 'worldborder', 'playsound'] };   // the plugin's default live.allowed-commands
   });
@@ -343,7 +373,7 @@ module.exports = function install(x) {
     const e = liveEvent(), names = new Set([...live.players.map(x => x.n), ...Object.keys(IPS())]);
     if (e) for (const r of D().registrations) if (r.eventId === e.id) { const m = (mcOf(r.userId, r.username) || {}).mc || r.mc; if (m) names.add(m); }
     const tl = x => ({ ...x, left: x.until ? Math.max(0, Math.round((new Date(x.until) - Date.now()) / 60e3)) : null, warns: warnCount[low(x.name)] || 0, ipCount: (x.ips || []).length });
-    return { cfg: MODCFG(), bans: activeList(BANS()).map(tl), mutes: activeList(MUTES()).map(tl), warns: WARNS().filter(w => !qn || low(w.name).includes(qn)).slice(0, 100),
+    return { cfg: MODCFG(), sharing: sharing.view(), tip: TIP(), bans: activeList(BANS()).map(tl), mutes: activeList(MUTES()).map(tl), warns: WARNS().filter(w => !qn || low(w.name).includes(qn)).slice(0, 100),
       log: LOG().filter(x => !qn || low(x.name).includes(qn)).slice(0, qn ? 200 : 60), reports: (L().reports || []).filter(r => !r.done).slice(0, 30), names: [...names].slice(0, 500) };
   });
   on('PUT', '/api/admin/live/modcfg', async req => {
@@ -389,7 +419,7 @@ module.exports = function install(x) {
     if (o.gamelog) { out.gamelog = glog.length; glog.length = 0; try { fs.writeFileSync(GFILE, '[]'); } catch {} }
     if (o.eventStats) { let n = 0; for (const r of D().registrations) if (r.stats) { delete r.stats; n++; } out.eventStats = n; }
     if (o.reports) { out.reports = (L().reports || []).length; L().reports = []; }
-    if (o.moderation) { out.moderation = BANS().length + MUTES().length + WARNS().length + LOG().length + Object.keys(IPS()).length; L().bans = []; L().mutes = []; L().warns = []; L().modlog = []; L().ips = {}; }
+    if (o.moderation) { out.moderation = BANS().length + MUTES().length + WARNS().length + LOG().length + Object.keys(IPS()).length; L().bans = []; L().mutes = []; L().warns = []; L().modlog = []; L().ips = {}; out.moderation += sharing.clear(); }
     store.save(); return out;
   }
   return { clearData, NO_LOG: ['POST /api/plugin/live', 'GET /api/admin/live', 'GET /api/events/:slug/leaderboard', 'GET /api/admin/players', 'GET /api/admin/players/:name', 'GET /api/admin/live/logs'] };

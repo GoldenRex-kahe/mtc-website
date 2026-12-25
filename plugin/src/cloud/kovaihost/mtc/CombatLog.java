@@ -52,7 +52,8 @@ final class CombatLog implements Listener {
     }
     boolean inCombat(Player p) { Long t = tagged.get(p.getUniqueId()); return t != null && t > System.currentTimeMillis(); }
 
-    private static Player playerOf(Entity e) {
+    static Player playerOf(Entity e) {
+        if (e instanceof AreaEffectCloud && ((AreaEffectCloud) e).getSource() instanceof Player) return (Player) ((AreaEffectCloud) e).getSource();
         if (e instanceof Player) return (Player) e;
         if (e instanceof Projectile) { ProjectileSource s = ((Projectile) e).getShooter(); if (s instanceof Player) return (Player) s; }
         if (e instanceof Tameable && ((Tameable) e).getOwner() instanceof Player) return (Player) ((Tameable) e).getOwner();

@@ -1170,6 +1170,13 @@
         <label class="check" style="margin-top:8px"><input type="checkbox" id="cb_mobs"> Mob hits also put a player in combat</label>
         <label for="cb_cmds" style="margin-top:8px">Commands blocked while in combat <span class="soft">(staff can still use them)</span></label><input type="text" id="cb_cmds" placeholder="spawn, home, tpa, warp, back">
         <button class="btn sm" id="cb_save" style="margin-top:10px">SAVE COMBAT</button></div>
+      <div class="card"><div class="row"><h2 style="margin:0;flex:1">SPAWN KILL PROTECTION</h2><span class="badge" id="sg_badge">…</span></div>
+        <p class="soft small">Players cannot hurt a protected player. The time left shows on their screen, and it ends at once if they hit someone. Mobs, falls and lava still hurt. Turn it off for duel or arena events. Needs plugin 1.9.2.</p>
+        <label class="check"><input type="checkbox" id="sg_on"> <b>Turn it on</b></label>
+        <div class="lv-form" style="margin-top:6px"><label>After a respawn (minutes)<input type="number" id="sg_re" min="0" max="60" step="0.5"></label><label>New player, first join (minutes)<input type="number" id="sg_new" min="0" max="60" step="0.5"></label>
+          <label style="grid-column:span 2">Same killer cannot hurt the same player again for (minutes, 0 = off)<input type="number" id="sg_same" min="0" max="60" step="0.5"></label></div>
+        <label class="check" style="margin-top:8px"><input type="checkbox" id="sg_alert"> Tell staff when someone kills the same player 3 times in 10 minutes</label>
+        <button class="btn sm" id="sg_save" style="margin-top:10px">SAVE PROTECTION</button></div>
       <div class="lv-mod">
       <div class="card accent"><h2>TAKE ACTION</h2>
         <div class="lv-form"><label style="grid-column:span 2">Minecraft name<input type="text" id="md_name" list="md_names" maxlength="20" placeholder="Pick or type (Bedrock names start with a dot)" autocomplete="off"><datalist id="md_names"></datalist></label>
@@ -1182,6 +1189,12 @@
         <label class="check" style="margin:6px 0 0"><input type="checkbox" id="md_dm" checked> Tell them in a Discord DM (if their Minecraft name is on a website account)</label>
         <div class="row" style="margin-top:12px;align-items:center"><button class="btn" id="md_go">WARN</button><span class="soft small" id="md_hint"></span></div></div>
       <div class="card"><h2>REPORTS</h2><div id="md_reports"></div></div>
+      <div class="card"><h2>POSSIBLE ACCOUNT SHARING</h2><p class="soft small">Staff get a Discord alert when an account is used from a new internet connection. LIKELY means another player uses the same connection, or the device or language changed too. It is a hint, not proof: ask the player in voice chat first.</p>
+        <label class="check"><input type="checkbox" id="sh_on"> <b>Alert staff</b></label><div id="sh_list"></div></div>
+      <div class="card"><h2>REPORT REMINDER</h2><p class="soft small">Sent in the game chat again and again while players are online. &amp;c &amp;e &amp;l colours work.</p>
+        <label class="check"><input type="checkbox" id="tp_on"> <b>Turn it on</b></label>
+        <div class="lv-form" style="margin-top:6px"><label>Every (minutes)<input type="number" id="tp_ev" min="5" max="1440"></label><label style="grid-column:span 3">Message<input type="text" id="tp_tx" maxlength="200"></label></div>
+        <button class="btn sm" id="tp_save" style="margin-top:10px">SAVE REMINDER</button></div>
       <div class="card"><h2>BANNED & MUTED NOW</h2><div id="md_active"></div></div>
       <div class="card"><div class="row" style="align-items:center"><h2 style="margin:0;flex:1">HISTORY</h2><input type="search" id="md_q" placeholder="Search a name" style="max-width:220px"></div><div id="md_log" style="margin-top:8px"></div>
         <h3 style="margin-top:18px">RULES</h3>
@@ -1218,6 +1231,7 @@
       try { d = await api('/api/admin/live' + (view === 'console' ? '?console=1' : '')); } catch (x) { q('#lv_badge').textContent = 'ERROR'; return; }
       q('#lv_badge').className = 'badge ' + (d.connected ? 'live' : 'withdrawn'); q('#lv_badge').textContent = d.connected ? 'CONNECTED' : 'OFFLINE';
       if (d.combat) { fillCombat(d.combat); if (!q('#cb_badge').matches('.live,.withdrawn') || !cbFilled) {} q('#cb_badge').className = 'badge ' + (d.combat.on ? 'live' : 'withdrawn'); q('#cb_badge').textContent = d.combat.on ? 'ON' : 'OFF'; }
+      if (d.spawn) fillGuard(d.spawn);
       const mini = q('#lv_mini'); if (mini) mini.innerHTML = d.connected ? `<span style="color:#7fdc6c">●</span> Server connected · ${d.players.length} online${d.perf && d.perf.tps ? ' · TPS ' + d.perf.tps : ''}` : '<span class="err">● The Minecraft server is offline or needs plugin 1.6.0</span>';
       q('#lv_ver').innerHTML = `Plugin <b>${esc(d.plugin.version || '?')}</b> on the server · newest <b>${esc(d.plugin.site)}</b>${d.plugin.updateReady && d.plugin.updateReady !== d.plugin.version ? ` · <span style="color:#9fe39f">${esc(d.plugin.updateReady)} downloaded, used after the next restart</span>` : d.plugin.version && d.plugin.version !== d.plugin.site ? ' · the server downloads the update by itself (plugin 1.6.0+)' : ''}${d.connected ? '' : ' · <span class="err">the server is offline or has an older plugin (needs 1.6.0)</span>'}`;
       const p = d.perf || {}, tpsC = !p.tps ? '' : p.tps >= 18 ? '#9fe39f' : p.tps >= 15 ? '#ffd27a' : '#ff9a8a';
@@ -1291,7 +1305,7 @@
     q('#lv_at').addEventListener('change', () => { if (q('#lv_at').value) q('#lv_later').checked = true; });
     // each sub-tab shows its own cards: health + players / event + world / moderation / restarts + console; RECENT on all
     box.classList.add('lv-root');
-    const VIEW = ['overview', 'overview', 'event', 'event', 'event', 'event', 'event', 'moderation', 'console', 'console', '*'];
+    const VIEW = ['overview', 'overview', 'event', 'event', 'event', 'event', 'event', 'event', 'moderation', 'console', 'console', '*'];
     [...box.children].forEach((c, i) => { c.hidden = !(VIEW[i] === '*' || VIEW[i] === view); });
     q('#lv_cbox').open = view === 'console';
     if (view !== 'overview') box.insertAdjacentHTML('afterbegin', '<p class="soft small" id="lv_mini" style="margin:0 0 10px"></p>');
@@ -1300,6 +1314,12 @@
     const fillCombat = c => { if (!c || cbFilled) return; cbFilled = true; q('#cb_on').checked = c.on; q('#cb_sec').value = c.seconds; q('#cb_kill').value = c.kill ? '1' : '0'; q('#cb_mobs').checked = c.mobs; q('#cb_cmds').value = (c.cmds || []).join(', '); };
     q('#cb_save').onclick = () => api('/api/admin/live/combat', { method: 'PUT', body: { on: q('#cb_on').checked, seconds: q('#cb_sec').value, kill: q('#cb_kill').value === '1', mobs: q('#cb_mobs').checked, cmds: q('#cb_cmds').value } })
       .then(r => { toast(r.combat.on ? 'Combat log on. The server uses it within a few seconds.' : 'Combat log off.'); q('#cb_badge').className = 'badge ' + (r.combat.on ? 'live' : 'withdrawn'); q('#cb_badge').textContent = r.combat.on ? 'ON' : 'OFF'; }).catch(x => toast(x.message, true));
+    // ---------------- spawn kill protection (event tab)
+    let sgFilled = false;
+    const sgBadge = on => { q('#sg_badge').className = 'badge ' + (on ? 'live' : 'withdrawn'); q('#sg_badge').textContent = on ? 'ON' : 'OFF'; };
+    const fillGuard = c => { sgBadge(c.on); if (sgFilled) return; sgFilled = true; q('#sg_on').checked = c.on; q('#sg_re').value = c.respawn / 60; q('#sg_new').value = c.first / 60; q('#sg_same').value = c.same / 60; q('#sg_alert').checked = c.alert; };
+    q('#sg_save').onclick = () => api('/api/admin/live/spawn', { method: 'PUT', body: { on: q('#sg_on').checked, respawn: q('#sg_re').value * 60, first: q('#sg_new').value * 60, same: q('#sg_same').value * 60, alert: q('#sg_alert').checked } })
+      .then(r => { sgFilled = false; fillGuard(r.spawn); toast('Saved. The server uses it within a few seconds.'); }).catch(x => toast(x.message, true));
     // ---------------- moderation tab
     let mk = 'warn';
     const fmtLeft = m => m == null ? 'for ever' : m < 60 ? m + ' min left' : m < 2880 ? Math.round(m / 60) + ' h left' : Math.round(m / 1440) + ' days left';
@@ -1314,6 +1334,10 @@
       if (!q('#md_wl').matches(':focus')) { q('#md_wl').value = m.cfg.warnLimit; q('#md_wb').value = m.cfg.warnBanMinutes; q('#md_ap').value = m.cfg.appeal || ''; }
       q('#md_reports').innerHTML = m.reports.length ? m.reports.map(r => `<div class="wb-item"><div><b>${esc(r.from)}</b> reported <b>${esc(r.target)}</b><p class="small" style="margin:4px 0 0">${esc(r.reason || '(no reason)')}</p><p class="soft small" style="margin:2px 0 0">${esc(tl(r.at))}${r.loc ? ' · ' + esc(r.loc) : ''}</p></div>
           <div class="acts"><button class="btn sm" data-fill="${esc(r.target)}" data-why="${esc(r.reason)}">ACT ON ${esc(r.target).toUpperCase()}</button><button class="btn grey sm" data-rdone="${esc(r.id)}">DONE</button></div></div>`).join('') : '<p class="soft small">No open reports. Players report with <code>/report &lt;player&gt; &lt;what happened&gt;</code>.</p>';
+      if (m.tip && !q('#tp_tx').dataset.ok) { q('#tp_tx').dataset.ok = 1; q('#tp_on').checked = m.tip.on; q('#tp_ev').value = m.tip.every; q('#tp_tx').value = m.tip.text; }
+      if (m.sharing) { q('#sh_on').checked = m.sharing.on;
+        q('#sh_list').innerHTML = m.sharing.alerts.length ? m.sharing.alerts.map(a => `<div class="wb-item"><div><span class="lv-tag ${a.likely ? 'rec' : 'mute'}" style="margin:0 6px 0 0">${a.likely ? 'LIKELY' : 'NEW CONNECTION'}</span><b>${esc(a.name)}</b><p class="small" style="margin:4px 0 0">${a.why.map(esc).join('<br>')}</p><p class="soft small" style="margin:2px 0 0">${esc(tl(a.at))}</p></div>
+          <div class="acts"><button class="btn grey sm" data-shfine="${esc(a.id)}">${a.likely ? "IT'S FINE" : 'REMOVE'}</button>${a.likely ? `<button class="btn sm" data-fill="${esc(a.name)}" data-why="Account sharing">ACT ON ${esc(a.name).toUpperCase()}</button>` : ''}</div></div>`).join('') : '<p class="soft small">Nothing yet.</p>'; }
       const act = [...m.bans.map(b => ['ban', b]), ...m.mutes.map(b => ['mute', b])];
       q('#md_active').innerHTML = act.length ? act.map(([k, b]) => `<div class="wb-item"><div><span class="lv-tag ${k === 'ban' ? 'rec' : 'mute'}" style="margin:0 6px 0 0">${k.toUpperCase()}</span><b>${esc(b.name)}</b> <span class="soft small">${esc(fmtLeft(b.left))}</span>
           <p class="small" style="margin:4px 0 0">${esc(b.reason || 'No reason')}</p><p class="soft small" style="margin:2px 0 0">by ${esc(b.by)} · ${esc(tl(b.at))}${b.ip ? ' · IP blocked (' + b.ipCount + ')' : ''}${b.webBlock ? ' · blocked on the website' : ''}${b.warns ? ' · ' + b.warns + ' warning' + (b.warns > 1 ? 's' : '') : ''}</p></div>
@@ -1325,6 +1349,9 @@
     }
     if (view === 'moderation') {
       setKind('warn');
+      q('#tp_save').onclick = () => api('/api/admin/live/tip', { method: 'PUT', body: { on: q('#tp_on').checked, every: q('#tp_ev').value, text: q('#tp_tx').value } }).then(r => { q('#tp_ev').value = r.tip.every; toast(r.tip.on ? 'Reminder on: every ' + r.tip.every + ' minutes.' : 'Reminder off.'); }).catch(x => toast(x.message, true));
+      q('#sh_on').onchange = () => api('/api/admin/live/sharing', { method: 'PUT', body: { on: q('#sh_on').checked } }).then(r => toast(r.on ? 'Alerts on.' : 'Alerts off.')).catch(x => toast(x.message, true));
+      q('#sh_list').onclick = ev => { const b = ev.target.closest('[data-shfine]'); if (b) api('/api/admin/live/sharing/' + b.dataset.shfine, { method: 'POST', body: { fine: true } }).then(() => { toast('Removed. This connection is now known for the player.'); loadMod(); }).catch(x => toast(x.message, true)); };
       box.querySelectorAll('[data-mk]').forEach(b => b.onclick = () => setKind(b.dataset.mk));
       box.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { q('#md_min').value = b.dataset.md; box.querySelectorAll('[data-md]').forEach(x => x.classList.toggle('grey', x !== b)); });
       box.querySelectorAll('[data-mw]').forEach(b => b.onclick = () => { q('#md_reason').value = b.dataset.mw; });

@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-23 (plugin 1.9.1)
+Last updated: 2026-12-25 (plugin 1.9.2)
 
 ---
 
@@ -52,6 +52,7 @@ server/
   creators.js             CREATOR LEADERBOARD: monthly season from YouTube uploads, Hall of Fame, ALL CREATORS overview
   teams.js                event teams (captain, vice, invite codes, requests, approval, edit deadline)
   plugin.js               website side of the Minecraft plugin (state, staff list, whitelist, tab list text, backups)
+  sharing.js              possible account sharing alerts (new connection / device per player)
   live.js                 live server control: players, stats, game log, moderation, combat settings, admin players
   bridge.js               Discord <-> Minecraft chat bridge, death log, inventory snapshots
   theme.js                seasonal look (snow, Diwali lights...)
@@ -189,6 +190,15 @@ Console & restarts), Bot profile · **WEBSITE** Community, Popup & theme · **SY
   Recap: collected in `settings.plugin.auto.recaps` from the plugin's live data (registered players only), posted 2 min after the
   daily hours end, or when an event without daily hours is completed. Needs 2+ players. SEE LAST RECAP shows it any time.
   Discord: `/server action:` Status / Start / Stop for admins (same rules as the buttons on the site).
+- **Possible account sharing** (`server/sharing.js`, card in MC Server → Moderation, on by default): every account's internet
+  addresses, device / client and game language are remembered (`settings.plugin.live.share`). Same provider network = quiet; new
+  network = soft staff alert, then learned; another player's address, or new network + other device / language = LIKELY alert
+  with ping, again at each visit (6 h) until IT'S FINE is pressed. A hint, never an automatic punishment. An address used by 4+
+  other players is ignored. Addresses are never shown in Discord or on the card. Bedrock device needs Floodgate on the same server.
+- **Spawn kill protection** (`SpawnGuard.java`, card in MC Server → Event, on by default): nobody can hurt a player for 2 min after a
+  respawn and 5 min after the first join; attacking ends it; optional same-killer cooldown. Mobs, falls, lava and end
+  crystals still hurt. Staff alert when someone kills the same player 3 times in 10 min. Turn it off for duel / arena events.
+- **Report reminder** (card in MC Server → Moderation): a chat line about `/report` every 60 min while players are online (first after 10).
 - **Moderation and server control** (with the plugin): warn/mute/kick/ban, IP ban, website block, DMs, history, rules,
   live players, console, restarts, game log (like CoreProtect; to Discord for good, last 3000 on the site), PvP/mob log,
   combat tag + anti-logout, every Minecraft statistic per player (admins only, searchable), death inventories in detail
@@ -248,6 +258,8 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-25** — Plugin 1.9.2: spawn kill protection (`SpawnGuard.java`), possible account sharing alerts (`server/sharing.js`),
+  spawn kill alert and an hourly `/report` reminder in the game chat.
 - **2026-12-24** — Automatic messages and checks (`server/autopilot.js`, `server/backupcheck.js`), day recap picture
   (`renderRecap` in `statuscard.js`) and `/server action:` for admins. Plugin 1.9.1 sends weapon, distance and health with each kill.
 - **2026-12-24** — Plugin 1.9.0: a backup before every auto off, in its own Drive folder with only the newest kept. "Backups are

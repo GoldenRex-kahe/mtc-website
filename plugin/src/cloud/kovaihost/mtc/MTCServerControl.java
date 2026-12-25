@@ -59,6 +59,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
     LiveControl live;
     GameLog gamelog;
     CombatLog combat;
+    SpawnGuard guard;
     volatile boolean stopping;
     private BukkitTask logTask;
     DriveBackup backup;
@@ -111,6 +112,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         getServer().getPluginManager().registerEvents(live, this); live.loadPhase(); loadVanished();
         gamelog = new GameLog(this); getServer().getPluginManager().registerEvents(gamelog, this);
         combat = new CombatLog(this); getServer().getPluginManager().registerEvents(combat, this);
+        guard = new SpawnGuard(this); getServer().getPluginManager().registerEvents(guard, this);
         getServer().getPluginManager().registerEvents(this, this);
         getServer().getPluginManager().registerEvents(bridge, this);
         getServer().getPluginManager().registerEvents(inv, this);
@@ -158,7 +160,7 @@ public final class MTCServerControl extends JavaPlugin implements Listener, TabC
         if (liveTask != null) liveTask.cancel();
         liveTask = Bukkit.getScheduler().runTaskTimer(this, live::tick, 60L, 40L);   // live control on the website, every 2 seconds
         if (restartTask != null) restartTask.cancel();
-        restartTask = Bukkit.getScheduler().runTaskTimer(this, () -> { live.restartTick(); vanishBar(); invSee.tick(); combat.tick(); if (++tabTicks % 5 == 0) updateTab(); }, 20L, 20L);   // scheduled restarts, combat countdown
+        restartTask = Bukkit.getScheduler().runTaskTimer(this, () -> { live.restartTick(); vanishBar(); invSee.tick(); combat.tick(); guard.tick(); if (++tabTicks % 5 == 0) updateTab(); }, 20L, 20L);   // scheduled restarts, combat countdown
         if (logTask != null) logTask.cancel();
         logTask = Bukkit.getScheduler().runTaskTimer(this, () -> { gamelog.flush(); combat.flush(); }, 100L, 100L);   // game log: added-up lines every 5 seconds
     }
