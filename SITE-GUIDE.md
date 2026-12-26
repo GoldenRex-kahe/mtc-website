@@ -8,7 +8,7 @@ exists, how it looks, where everything lives and the rules for changing it.
 > adds a line to the **Change log** at the bottom, in the same commit. If this file and the code disagree, the code
 > wins; fix this file.
 
-Last updated: 2026-12-25 (plugin 1.9.2)
+Last updated: 2026-12-26 (plugin 1.9.2)
 
 ---
 
@@ -198,6 +198,9 @@ Console & restarts), Bot profile · **WEBSITE** Community, Popup & theme · **SY
 - **Spawn kill protection** (`SpawnGuard.java`, card in MC Server → Event, on by default): nobody can hurt a player for 2 min after a
   respawn and 5 min after the first join; attacking ends it; optional same-killer cooldown. Mobs, falls, lava and end
   crystals still hurt. Staff alert when someone kills the same player 3 times in 10 min. Turn it off for duel / arena events.
+- **Leaderboard: go back** (card in MC Server → Event): puts the event board back to one of the website's copies (`data/backups`; the
+  daily one is made about 5:30 AM IST = the evening before), with a preview. Points are "statistics now minus at the start", so the
+  start (`registration.stats.base`) is moved, never the statistics. Saves a `before-board` copy first (= undo).
 - **Report reminder** (card in MC Server → Moderation): a chat line about `/report` every 60 min while players are online (first after 10).
 - **Take action → Player:** one line per person, from the website accounts (`people()` in `live.js`); type the account name or the
   Minecraft name, the Minecraft name is filled in from the account. A name that fits two people must be picked. Players without an account come last.
@@ -260,6 +263,7 @@ is git-ignored). Never post test messages to the real Discord.
 
 ## Change log (newest first)
 
+- **2026-12-26** — Leaderboard: go back to an earlier copy, with preview and undo (`/api/admin/live/board`).
 - **2026-12-25** — Moderation: the player box lists website accounts (no duplicate names) and fills in their Minecraft name.
 - **2026-12-25** — Plugin 1.9.2: spawn kill protection (`SpawnGuard.java`), possible account sharing alerts (`server/sharing.js`),
   spawn kill alert and an hourly `/report` reminder in the game chat.

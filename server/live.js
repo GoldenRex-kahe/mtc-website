@@ -418,8 +418,42 @@ module.exports = function install(x) {
     let rows = regs.map(r => { const sc = eventScore(r, P); return { name: (mcOf(r.userId, r.username) || {}).mc || r.mc || r.name, team: r.team || '', points: sc.points, kills: sc.v.kills, play: Math.round(sc.v.hours * 60) }; });
     if (teams) { const tm = new Map(); for (const r of rows) if (r.team) { const t = tm.get(r.team) || { name: r.team, points: 0, kills: 0, play: 0 }; t.points += r.points; t.kills += r.kills; t.play += r.play; tm.set(r.team, t); } rows = [...tm.values()]; }
     rows.sort((a, b) => b[by] - a[by]);
-    e.results = rows.slice(0, 10).map((r, i) => ({ place: i + 1, name: r.name, points: String(r[by]) }));   // shown as "N pts" on the event page store.save();
+    e.results = rows.slice(0, 10).map((r, i) => ({ place: i + 1, name: r.name, points: String(r[by]) }));   // shown as "N pts" on the event page
+    store.save();
     return { ok: true, results: e.results };
+  });
+  // put the leaderboard back to what it was in one of the website's copies (daily, or made before a change). Points are "Minecraft
+  // statistics now minus at the start", so the start is moved: the board shows the old numbers and keeps counting from there.
+  const boardEvent = () => liveEvent() || D().events.filter(e => e.status !== 'draft' && D().registrations.some(r => r.eventId === e.id && r.stats)).sort((a, b) => String(b.start).localeCompare(String(a.start)))[0] || null;
+  function boardCopy(name) {
+    if (!/^db-[\w-]+\.json$/.test(name || '') || !store.listBackups().some(b => b.name === name)) throw err(404, 'That copy is gone. Pick another one.');
+    let d; try { d = JSON.parse(fs.readFileSync(path.join(store.BACKUPS, name), 'utf8')); } catch { throw err(400, 'That copy could not be read. Pick another one.'); }
+    const e = boardEvent(); if (!e) throw err(400, 'No event with a leaderboard.');
+    const old = new Map((d.registrations || []).filter(r => r.eventId === e.id && r.stats).map(r => [r.id, r.stats]));
+    if (!old.size) throw err(400, 'This copy has no points for ' + e.title + '. Pick another one.');
+    return { e, old };
+  }
+  function boardRows(e, statsOf) {
+    const P = pointsOf(e);
+    return D().registrations.filter(r => r.eventId === e.id && r.status === 'approved').map(r => ({ r, stats: statsOf(r) })).filter(x => x.stats)
+      .map(({ r, stats }) => { const s = eventScore({ stats }, P); return { id: r.id, name: (mcOf(r.userId, r.username) || {}).mc || r.mc || r.name, points: s.points, kills: s.v.kills, play: Math.round(s.v.hours * 60) }; }).sort((a, b) => b.points - a.points || b.kills - a.kills);
+  }
+  on('GET', '/api/admin/live/board', async (req, res, p, url) => {
+    needAdmin(req); const e = boardEvent(), name = url.searchParams.get('copy');
+    if (name) { const c = boardCopy(name), cur = new Map(boardRows(c.e, r => r.stats).map(x => [x.id, x.points])); const rows = boardRows(c.e, r => c.old.get(r.id));
+      return { title: c.e.title, rows: rows.map(({ id, ...x }) => ({ ...x, was: cur.has(id) ? cur.get(id) : 0 })), zero: boardRows(c.e, r => r.stats).filter(x => !c.old.has(x.id)).map(x => x.name) }; }
+    return { title: e ? e.title : '', copies: store.listBackups().slice(0, 60).map(b => { const m = b.name.match(/^db-(\d{4}-\d\d-\d\d)T(\d\d)-(\d\d)-(\d\d)(?:-(.*))?\.json$/); return m && { name: b.name, at: `${m[1]}T${m[2]}:${m[3]}:${m[4]}Z`, why: m[5] || '' }; }).filter(Boolean) };
+  });
+  on('POST', '/api/admin/live/board', async req => {
+    needAdmin(req); const b = await readBody(req), { e, old } = boardCopy(b.copy);
+    store.save(); const undo = store.backup('before-board'); let n = 0;
+    for (const r of D().registrations) { if (r.eventId !== e.id || (!r.stats && !old.has(r.id))) continue;
+      const cur = r.stats || {}, o = old.get(r.id), c = cur.now; n++;
+      if (!c) { if (o) r.stats = JSON.parse(JSON.stringify(o)); else delete r.stats; continue; }   // never seen in game: nothing to move
+      const base = {}; for (const k of new Set([...Object.keys(c), ...Object.keys((o && o.now) || {})])) base[k] = (+c[k] || 0) - (o && o.now && o.base ? Math.max(0, (+o.now[k] || 0) - (+o.base[k] || 0)) : 0);
+      r.stats = { ...(o ? JSON.parse(JSON.stringify(o)) : { kills: 0, deaths: 0, play: 0, days: {} }), base, now: c };
+    }
+    store.save(); return { ok: true, title: e.title, players: n, undo };
   });
   // CLEAR PLAYER DATA (test data): what the website keeps about Minecraft players. Returns what was removed.
   function clearData(o) {

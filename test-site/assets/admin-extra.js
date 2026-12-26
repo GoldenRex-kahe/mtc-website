@@ -1180,6 +1180,9 @@
           <label style="grid-column:span 2">Same killer cannot hurt the same player again for (minutes, 0 = off)<input type="number" id="sg_same" min="0" max="60" step="0.5"></label></div>
         <label class="check" style="margin-top:8px"><input type="checkbox" id="sg_alert"> Tell staff when someone kills the same player 3 times in 10 minutes</label>
         <button class="btn sm" id="sg_save" style="margin-top:10px">SAVE PROTECTION</button></div>
+      <div class="card"><h2>LEADERBOARD: GO BACK</h2><p class="soft small">Put the event's leaderboard back to how it was in one of the website's copies. The daily copy is made around 5:30 AM, so it holds the final board of the evening before. Only the board changes: the world, inventories and Minecraft statistics stay. A copy is saved first, so you can undo it here.</p>
+        <label for="bk_sel">Copy</label><select id="bk_sel"><option value="">Pick a copy…</option></select><div id="bk_prev" style="margin-top:10px"></div>
+        <button class="btn sm" id="bk_go" style="margin-top:10px" disabled>PUT THIS BOARD BACK</button></div>
       <div class="lv-mod">
       <div class="card accent"><h2>TAKE ACTION</h2>
         <div class="lv-form"><label style="grid-column:span 2">Player<input type="text" id="md_name" maxlength="40" placeholder="Type a website account or Minecraft name" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="md_sug"><div id="md_sug" class="md-sug" role="listbox" hidden></div><span class="soft small" id="md_who"></span></label>
@@ -1308,7 +1311,7 @@
     q('#lv_at').addEventListener('change', () => { if (q('#lv_at').value) q('#lv_later').checked = true; });
     // each sub-tab shows its own cards: health + players / event + world / moderation / restarts + console; RECENT on all
     box.classList.add('lv-root');
-    const VIEW = ['overview', 'overview', 'event', 'event', 'event', 'event', 'event', 'event', 'moderation', 'console', 'console', '*'];
+    const VIEW = ['overview', 'overview', 'event', 'event', 'event', 'event', 'event', 'event', 'event', 'moderation', 'console', 'console', '*'];
     [...box.children].forEach((c, i) => { c.hidden = !(VIEW[i] === '*' || VIEW[i] === view); });
     q('#lv_cbox').open = view === 'console';
     if (view !== 'overview') box.insertAdjacentHTML('afterbegin', '<p class="soft small" id="lv_mini" style="margin:0 0 10px"></p>');
@@ -1323,6 +1326,19 @@
     const fillGuard = c => { sgBadge(c.on); if (sgFilled) return; sgFilled = true; q('#sg_on').checked = c.on; q('#sg_re').value = c.respawn / 60; q('#sg_new').value = c.first / 60; q('#sg_same').value = c.same / 60; q('#sg_alert').checked = c.alert; };
     q('#sg_save').onclick = () => api('/api/admin/live/spawn', { method: 'PUT', body: { on: q('#sg_on').checked, respawn: q('#sg_re').value * 60, first: q('#sg_new').value * 60, same: q('#sg_same').value * 60, alert: q('#sg_alert').checked } })
       .then(r => { sgFilled = false; fillGuard(r.spawn); toast('Saved. The server uses it within a few seconds.'); }).catch(x => toast(x.message, true));
+    // ---------------- leaderboard: go back to an earlier copy (event tab)
+    const bkLabel = c => { const t = new Date(c.at), day = x => x.toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', weekday: 'short', day: 'numeric', month: 'short' }), at = t.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+      const h = +t.toLocaleString('en-GB', { timeZone: 'Asia/Kolkata', hour: '2-digit' });
+      return (c.why === 'before-board' ? 'UNDO: before the last change' : c.why === 'daily' && h < 9 ? 'End of ' + day(new Date(t - 864e5)) : c.why === 'daily' ? 'Daily copy' : 'Copy (' + (c.why.replace(/-/g, ' ') || 'manual') + ')') + ' · saved ' + at; };
+    const loadCopies = () => api('/api/admin/live/board').then(r => { q('#bk_sel').innerHTML = '<option value="">Pick a copy…</option>' + r.copies.map(c => `<option value="${esc(c.name)}">${esc(bkLabel(c))}</option>`).join(''); q('#bk_prev').innerHTML = ''; q('#bk_go').disabled = true; }).catch(x => toast(x.message, true));
+    if (view === 'event') loadCopies();
+    q('#bk_sel').onchange = async () => { const v = q('#bk_sel').value; q('#bk_go').disabled = true; q('#bk_prev').innerHTML = ''; if (!v) return;
+      let r; try { r = await api('/api/admin/live/board?copy=' + encodeURIComponent(v)); } catch (x) { if (q('#bk_sel').value === v) q('#bk_prev').innerHTML = `<p class="soft small">${esc(x.message)}</p>`; return; }
+      if (q('#bk_sel').value !== v) return;
+      q('#bk_prev').innerHTML = `<p class="small" style="margin:0 0 6px"><b>${esc(r.title)}</b> would look like this:</p><div style="overflow-x:auto;max-height:340px"><table><thead><tr><th>#</th><th>Player</th><th>Points</th><th>Now</th><th>Kills</th><th>Played</th></tr></thead><tbody>${r.rows.map((x, i) => `<tr><td>${i + 1}</td><td><b>${esc(x.name)}</b></td><td><b>${x.points}</b></td><td class="soft">${x.was}</td><td>${x.kills}</td><td>${Math.floor(x.play / 60)}h ${x.play % 60}m</td></tr>`).join('')}</tbody></table></div>${r.zero.length ? `<p class="soft small" style="margin:8px 0 0">Not in this copy, so they go to 0: ${r.zero.map(esc).join(', ')}</p>` : ''}`;
+      q('#bk_go').disabled = false; };
+    q('#bk_go').onclick = () => { const s = q('#bk_sel'); if (!s.value || !confirm('Put the leaderboard back to "' + s.selectedOptions[0].textContent + '"? Points earned after it are removed. You can undo it here.')) return;
+      q('#bk_go').disabled = true; api('/api/admin/live/board', { method: 'POST', body: { copy: s.value } }).then(r => { toast('Done. The leaderboard is back to that copy and counts on from there.'); loadCopies(); }).catch(x => { q('#bk_go').disabled = false; toast(x.message, true); }); };
     // ---------------- moderation tab
     let mk = 'warn';
     const fmtLeft = m => m == null ? 'for ever' : m < 60 ? m + ' min left' : m < 2880 ? Math.round(m / 60) + ' h left' : Math.round(m / 1440) + ' days left';
